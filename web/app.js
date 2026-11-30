@@ -1535,7 +1535,7 @@
           for (let k = 0; k < 8; k++) {
             let sum = 0;
             for (let i = 0; i < used; i++) sum += values.coefficients[i] * cosineBasis(i, k);
-            error = Math.max(error, Math.abs(sum + 128 - values.pixels[k]));
+            error = Math.max(error, Math.abs(sum - values.shifted[k]));
           }
           return [
             ['当前行', dctRowLabel(row)],
@@ -1557,27 +1557,27 @@
       return {
         short: 'DCT·一行',
         title: 'DCT ②：一行像素画在坐标系里',
-        lead: '把一行 8 个像素画到坐标系上：横轴是位置 n = 0…7，纵轴是灰度值 0–255，8 个点连成一条折线。',
+        lead: '把一行 8 个像素先减 128，再画到坐标系上：横轴是位置 n = 0…7，纵轴是 f(n)（−128…+127），8 个点连成一条折线。',
         principle: '<p><b>先不谈变换，只看数据。</b>一行像素就是 8 个采样点：(0, f(0))、(1, f(1)) … (7, f(7))。画到坐标系里，一眼就能看出这一行是从暗到亮、还是中间塌了个坑。</p>' +
           '<p><b>这 8 个数就是一个 8 维向量。</b>按顺序把它们排成一列 [f(0), f(1), …, f(7)]，它描述的是 8 维空间里的一个点；图里只画了「位置 → 数值」两个维度，完整形状得靠 8 个分量一起看。</p>' +
           '<p><b>下一页开始换坐标轴。</b>现在用的是「位置 n」这条轴；DCT 会换成 8 条余弦波作轴，把这同样的 8 个数改写成 8 个权重——数据一个都没变，只是换一种说法。</p>',
-        formula: '采样点：(n, f(n))，n = 0…7\n一行像素 = 8 维向量 [f(0), f(1), …, f(7)]\n灰度范围 0（黑）–255（白），中灰 = 128',
+        formula: '采样点：(n, f(n))，n = 0…7\nf(n) = p(n) − 128 ∈ [−128, +127]\n一行像素 = 8 维向量 [f(0), f(1), …, f(7)]\n零轴 f = 0 对应原来的中灰 128',
         tips: [
-          '横轴是位置、纵轴是灰度，折线只是把相邻点连起来看趋势',
+          '纵轴是 f(n) = p(n) − 128：蓝 = 比平均暗，红 = 比平均亮（量程 ±128）',
           '8 个点 = 这个 8 维向量的 8 个分量',
           '换一行、换一块，折线跟着变，坐标系不变',
           '这一页还没有余弦波，下一页才把 8 根轴端上来'
         ],
         params: function () {
           const row = state.dctRow < 0 ? bestRowOfBlock() : state.dctRow;
-          const pixels = dctRowValues(row).pixels;
-          const average = mean(pixels);
+          const values = dctRowValues(row).shifted;
+          const average = mean(values);
           return [
             ['当前行', dctRowLabel(row)],
-            ['最大 / 最小', Math.round(Math.max.apply(null, Array.from(pixels))) + ' / ' +
-              Math.round(Math.min.apply(null, Array.from(pixels)))],
-            ['平均值', average.toFixed(1)],
-            ['与中灰 128 之差', (average - 128).toFixed(1)]
+            ['最大 / 最小 f', Math.round(Math.max.apply(null, Array.from(values))) + ' / ' +
+              Math.round(Math.min.apply(null, Array.from(values)))],
+            ['平均 f', average.toFixed(1)],
+            ['X(0) = √8 · 平均 f', (Math.sqrt(8) * average).toFixed(1)]
           ];
         },
         tools: function () {
@@ -2401,21 +2401,22 @@
       : 0;
   }
 
-  /* 系数矩阵左边的“原块”：画法与 05.5 行列分解页的“原块”一致（减 128 后的像素值），
-     上限跟矩阵共用，两块方形图并排时尺寸相同，方便按格号逐项对照空间域与频率域。 */
+  /* 系数矩阵左边的“原块”：与 05.1 移位页第 ② 张同一画法（shiftedBlockColor + 移位值），
+     与 05.5 行列分解页的“原块”也一致；上限跟矩阵共用，两块方形图并排时尺寸相同。
+     关键：这里显示的是送进 DCT 的那组数（已 −128），学生才能拿格子直接手算出右边的系数。 */
   function drawDctBlockOriginal() {
     const target = setupCanvas('dctBlockOriginal', 520, 520, dctMatrixCap());
     if (!target) return;
-    drawCells(target, encodedBlock().pixels, function (value) {
-      return grayColor(value + 128);
-    }, {
-      text: function (value) { return String(Math.round(value + 128)); },
+    drawCells(target, encodedBlock().pixels, shiftedBlockColor, {
+      text: function (value) { return String(Math.round(value)); },
       gridColor: 'rgba(255,255,255,0.55)'
     });
   }
 
   /* ③ 二维视角：系数矩阵 + 64 张基图 + 两项贡献图 */
   function renderDctBasisView() {
+    /* 两张方图的色标量程写进图注：原块固定 ±128，系数矩阵用本块最大 |F| */
+    const coeffMax = Math.round(maxAbsCoefficient(encodedBlock().coefficients));
     stage.innerHTML = '<div class="dct-use-row">' +
       '<span class="note" id="coeffTourInfo"></span>' +
       '<button data-coeff="prev">◀ 上一项</button>' +
@@ -2426,10 +2427,10 @@
       '<div class="dct-coeff-left">' +
       '<div class="dct-2d-top">' +
       '<div class="dct-2d-col">' +
-      figure('dctBlockOriginal', '原块 f(x,y)（已 −128）') +
+      figure('dctBlockOriginal', '原块 f(x,y)：已 −128，量程 ±128') +
       '</div>' +
       '<div class="dct-2d-col">' +
-      figure('dctMain', 'DCT 系数矩阵 F(u,v)：点任意一格（或右侧基图）看这一项的贡献') +
+      figure('dctMain', 'DCT 系数矩阵 F(u,v)：量程 ±' + coeffMax + '，点任意一格（或右侧基图）看这一项的贡献') +
       '</div></div>' +
       '<div class="dct-term-row">' +
       figure('dctTermBasis', '① 基图 B(u,v)：固定图案') +
@@ -2984,15 +2985,16 @@
   }
 
   /* ---- ② 一行像素画在坐标系里 ----------------------------------------
-     这一页只画数据：横轴 n = 0…7（位置）、纵轴灰度 0–255（数值），
+     这一页只画数据：横轴 n = 0…7（位置）、纵轴 f(n) = p(n) − 128（量程 ±128），
      8 个采样点 + 一条把相邻点连起来的折线。不叠任何余弦波，
-     余弦基留到下一张单独讲。 */
+     余弦基留到下一张单独讲。
+     值域与 05.1 第 ② 张一致：画的就是送进 DCT 的那组数，色标同 shiftedBlockColor。 */
   const DCT_ROWPLOT_CANVAS = { w: 1240, h: 420 };
 
   function renderDctRowPlot() {
     if (typeof state.dctRow !== 'number' || state.dctRow < 0 || state.dctRow > 7) state.dctRow = bestRowOfBlock();
     const row = state.dctRow;
-    const pixels = dctRowValues(row).pixels;
+    const shifted = dctRowValues(row).shifted;
     stage.innerHTML = '<div class="dct-1d-top"><div class="dct-row-picker">' +
       Array.from({ length: 8 }, function (_, index) {
         return '<button data-index="' + index + '" class="' + (index === row ? 'on' : '') + '">第 ' + (index + 1) + ' 行</button>';
@@ -3000,18 +3002,19 @@
       '<span class="note">任选一行：换个分析对象，坐标系不变</span></div></div>' +
       /* 空间域色带：和 04.3 一维页同一套样式，这里只放一条，压成矮条把高度让给下方坐标系 */
       '<div class="dct-strips single"><div class="dct-strip-col">' +
-      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 0–255 灰阶</em></p>' +
+      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
       '<div class="dct-cells">' +
-      Array.from(pixels).map(function (value) {
-        const level = Math.round(clamp(value, 0, 255));
-        return '<span style="background:rgb(' + level + ',' + level + ',' + level + ');color:' +
-          (level > 140 ? '#1f2937' : '#ffffff') + '">' + level + '</span>';
+      Array.from(shifted).map(function (value) {
+        const rgb = shiftedBlockColor(value);
+        return '<span style="background:rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ');color:' +
+          textColor(rgb) + '">' + Math.round(value) + '</span>';
       }).join('') +
       '</div></div></div>' +
       '<figure class="dct-1d-figure">' +
-      canvasTag('dctRowPlot', '一行 8 个像素画在坐标系里：横轴是位置 n = 0…7，纵轴是灰度值 0–255') +
+      canvasTag('dctRowPlot', '一行 8 个像素画在坐标系里：横轴是位置 n = 0…7，纵轴是 f(n) = p(n) − 128，量程 ±128') +
       '</figure>' +
-      '<p class="note">上方 8 格 = 这一行的 8 个像素（灰阶就是数值），下方把它们按位置画进坐标系；' +
+      '<p class="note">上方 8 格 = 这一行的 8 个像素，<b>已经减掉 128</b>（蓝 = 比平均暗，红 = 比平均亮，量程 ±128）；' +
+      '下方把它们按位置画进坐标系；' +
       '这 8 个数就是一个 <b>8 维向量</b>，折线只把相邻点连起来看趋势，不是插值。' +
       '下一页换上 8 根余弦轴，把这 8 个数改写成 8 个权重。</p>';
     Array.prototype.forEach.call(stage.querySelectorAll('.dct-row-picker button'), function (button) {
@@ -3028,7 +3031,7 @@
   function drawRowPlot(target) {
     const context = target.ctx;
     const data = dctRowValues(state.dctRow);
-    const pixels = data.pixels;
+    const values = data.shifted;
     context.clearRect(0, 0, target.w, target.h);
 
     const cardX = 14;
@@ -3040,7 +3043,8 @@
     const plotTop = cardY + 62;
     const plotBottom = cardY + cardHeight - 46;
     const slot = (plotRight - plotLeft) / 8;
-    const yOf = function (value) { return plotBottom - (value / 255) * (plotBottom - plotTop); };
+    /* 纵轴 ±128：−128 贴底、+128 贴顶，0 在正中（也就是原来的中灰 128） */
+    const yOf = function (value) { return plotBottom - ((value + 128) / 256) * (plotBottom - plotTop); };
 
     context.fillStyle = '#fff';
     context.fillRect(cardX, cardY, cardWidth, cardHeight);
@@ -3055,25 +3059,25 @@
     context.fillText(dctRowLabel(state.dctRow) + ' · 8 个采样点', cardX + 16, cardY + 25);
     context.fillStyle = '#64748b';
     context.font = '11px Consolas, monospace';
-    context.fillText('横轴 = 位置 n（0…7）    纵轴 = 灰度值（0–255）', cardX + 16, cardY + 43);
+    context.fillText('横轴 = 位置 n（0…7）    纵轴 = f(n) = p(n) − 128（量程 ±128）', cardX + 16, cardY + 43);
 
-    /* 横向参考线：0 / 64 / 128 / 192 / 255，中灰 128 用蓝线标出 */
-    const levels = [0, 64, 128, 192, 255];
+    /* 横向参考线：−128 / −64 / 0 / +64 / +128，零轴（= 原中灰 128）用蓝线标出 */
+    const levels = [-128, -64, 0, 64, 128];
     context.font = '10px Consolas, monospace';
     context.textAlign = 'right';
     context.textBaseline = 'middle';
     for (let i = 0; i < levels.length; i++) {
       const level = levels[i];
       const y = yOf(level);
-      context.strokeStyle = level === 128 ? 'rgba(29,78,216,0.32)' : 'rgba(148,163,184,0.3)';
-      context.setLineDash(level === 128 ? [] : [3, 4]);
+      context.strokeStyle = level === 0 ? 'rgba(29,78,216,0.32)' : 'rgba(148,163,184,0.3)';
+      context.setLineDash(level === 0 ? [] : [3, 4]);
       context.lineWidth = 1;
       context.beginPath();
       context.moveTo(plotLeft, y);
       context.lineTo(plotRight, y);
       context.stroke();
       context.setLineDash([]);
-      context.fillStyle = level === 128 ? 'rgba(29,78,216,0.85)' : '#94a3b8';
+      context.fillStyle = level === 0 ? 'rgba(29,78,216,0.85)' : '#94a3b8';
       context.fillText(String(level), plotLeft - 8, y);
     }
 
@@ -3090,7 +3094,7 @@
     context.beginPath();
     for (let n = 0; n < 8; n++) {
       const x = plotLeft + (n + 0.5) * slot;
-      const y = yOf(clamp(pixels[n], 0, 255));
+      const y = yOf(clamp(values[n], -128, 128));
       if (n === 0) context.moveTo(x, y);
       else context.lineTo(x, y);
     }
@@ -3103,7 +3107,7 @@
     context.font = '600 11px Consolas, monospace';
     context.textAlign = 'center';
     for (let n = 0; n < 8; n++) {
-      const value = clamp(pixels[n], 0, 255);
+      const value = clamp(values[n], -128, 128);
       const x = plotLeft + (n + 0.5) * slot;
       const y = yOf(value);
       context.beginPath();
@@ -3143,12 +3147,12 @@
       '<span class="note">任选一行：同一套余弦波，只是权重不同</span></div>' +
       '<div class="dct-strips">' +
       '<div class="dct-strip-col">' +
-      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 0–255 灰阶</em></p>' +
+      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
       '<div class="dct-cells" id="dctPixelCells">' +
-      Array.from(dctRowValues(row).pixels).map(function (value) {
-        const level = Math.round(clamp(value, 0, 255));
-        return '<span style="background:rgb(' + level + ',' + level + ',' + level + ');color:' +
-          (level > 140 ? '#1f2937' : '#ffffff') + '">' + level + '</span>';
+      Array.from(dctRowValues(row).shifted).map(function (value) {
+        const rgb = shiftedBlockColor(value);
+        return '<span style="background:rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ');color:' +
+          textColor(rgb) + '">' + Math.round(value) + '</span>';
       }).join('') +
       '</div>' +
       '</div>' +
@@ -3245,16 +3249,21 @@
     });
   }
 
+  /* 一行 8 个像素的两种表示：
+     shifted = 送进 DCT 的那组数（已 −128，DCT 相关图一律画这个）；
+     pixels  = 还原成 0–255 的灰度（只给“看亮度”的成品图用）。 */
   function dctRowValues(row) {
     const block = encodedBlock();
     const temporary = rowDct(block.pixels);
+    const shifted = new Float64Array(8);
     const pixels = new Float64Array(8);
     const coefficients = new Float64Array(8);
     for (let k = 0; k < 8; k++) {
-      pixels[k] = block.pixels[row * 8 + k] + 128;
+      shifted[k] = block.pixels[row * 8 + k];
+      pixels[k] = shifted[k] + 128;
       coefficients[k] = temporary[row * 8 + k];
     }
-    return { pixels: pixels, coefficients: coefficients };
+    return { shifted: shifted, pixels: pixels, coefficients: coefficients };
   }
 
   function cosineBasis(frequency, x) {
@@ -3315,7 +3324,8 @@
     const plotRight = cardX + cardWidth - 16;
     const plotTop = cardY + 58;
     const plotBottom = cardY + cardHeight - 46;
-    const yOf = function (value) { return plotBottom - (value / 255) * (plotBottom - plotTop); };
+    /* 纵轴 ±128：与右侧“下一项”卡、上方色带同一值域，减 128 之后 0 就是原来的中灰 */
+    const yOf = function (value) { return plotBottom - ((value + 128) / 256) * (plotBottom - plotTop); };
 
     context.fillStyle = '#fff';
     context.fillRect(cardX, cardY, cardWidth, cardHeight);
@@ -3327,13 +3337,13 @@
     context.font = '600 12px "Microsoft YaHei", sans-serif';
     context.textAlign = 'left';
     context.textBaseline = 'alphabetic';
-    context.fillText('叠加过程', cardX + 14, cardY + 22);
+    context.fillText('叠加过程（f = p − 128，量程 ±128）', cardX + 14, cardY + 22);
 
     let error = 0;
     for (let k = 0; k < 8; k++) {
       let sum = 0;
       for (let i = 0; i < Math.min(used, 8); i++) sum += data.coefficients[i] * cosineBasis(i, k);
-      error = Math.max(error, Math.abs(sum + 128 - data.pixels[k]));
+      error = Math.max(error, Math.abs(sum - data.shifted[k]));
     }
     context.fillStyle = '#64748b';
     context.font = '11px Consolas, monospace';
@@ -3342,20 +3352,20 @@
     context.fillText(used >= 8 ? '残差 0.0' : '残差 ' + error.toFixed(1), cardX + cardWidth - 16, cardY + 39);
 
     const slot = (plotRight - plotLeft) / 8;
-    const levels = [0, 64, 128, 192, 255];
+    const levels = [-128, -64, 0, 64, 128];
     context.lineWidth = 1;
     context.font = '9.5px Consolas, monospace';
     for (let i = 0; i < levels.length; i++) {
       const level = levels[i];
       const y = yOf(level);
-      context.strokeStyle = level === 128 ? 'rgba(29,78,216,0.3)' : 'rgba(148,163,184,0.28)';
-      context.setLineDash(level === 128 ? [] : [3, 4]);
+      context.strokeStyle = level === 0 ? 'rgba(29,78,216,0.3)' : 'rgba(148,163,184,0.28)';
+      context.setLineDash(level === 0 ? [] : [3, 4]);
       context.beginPath();
       context.moveTo(plotLeft, y);
       context.lineTo(plotRight, y);
       context.stroke();
       context.setLineDash([]);
-      context.fillStyle = level === 128 ? 'rgba(29,78,216,0.8)' : '#94a3b8';
+      context.fillStyle = level === 0 ? 'rgba(29,78,216,0.8)' : '#94a3b8';
       context.textAlign = 'right';
       context.textBaseline = 'middle';
       context.fillText(String(level), plotLeft - 6, y);
@@ -3378,10 +3388,10 @@
     for (let k = 0; k < 8; k++) {
       let sum = 0;
       for (let i = 0; i < Math.min(used, 8); i++) sum += data.coefficients[i] * cosineBasis(i, k);
-      current[k] = sum + 128;
+      current[k] = sum;
     }
-    const targetY = function (k) { return yOf(clamp(data.pixels[k], 0, 255)); };
-    const currentY = function (k) { return yOf(clamp(current[k], 0, 255)); };
+    const targetY = function (k) { return yOf(clamp(data.shifted[k], -128, 128)); };
+    const currentY = function (k) { return yOf(clamp(current[k], -128, 128)); };
 
     /* 原行目标值：虚线折线 */
     context.strokeStyle = 'rgba(100,116,139,0.7)';
@@ -3418,7 +3428,7 @@
       let sum = 0;
       for (let k = 0; k < Math.min(used, 8); k++) sum += data.coefficients[k] * cosineBasis(k, position);
       const x = plotLeft + step / samples * (plotRight - plotLeft);
-      const y = yOf(clamp(sum + 128, 0, 255));
+      const y = yOf(clamp(sum, -128, 128));
       if (step === 0) context.moveTo(x, y);
       else context.lineTo(x, y);
     }
@@ -3449,9 +3459,9 @@
     if (used < 8) {
       let worst = 0;
       for (let k = 1; k < 8; k++) {
-        if (Math.abs(current[k] - data.pixels[k]) > Math.abs(current[worst] - data.pixels[worst])) worst = k;
+        if (Math.abs(current[k] - data.shifted[k]) > Math.abs(current[worst] - data.shifted[worst])) worst = k;
       }
-      const gap = Math.abs(current[worst] - data.pixels[worst]);
+      const gap = Math.abs(current[worst] - data.shifted[worst]);
       if (gap >= 1.5) {
         const center = plotLeft + (worst + 0.5) * slot;
         const midY = (targetY(worst) + currentY(worst)) / 2;
@@ -3655,6 +3665,9 @@
 
   function renderDctTwoPass() {
     const block = encodedBlock();
+    /* 三张图各自的色标量程写进图注：颜色只能在同一张图内部比较，跨图深浅不代表大小 */
+    const tempMax = Math.round(maxAbsCoefficient(rowDct(block.pixels)));
+    const finalMax = Math.round(maxAbsCoefficient(block.coefficients));
     stage.innerHTML = '<div class="dct-use-row">' +
       '<span class="note">逐行 → 逐列，可单步查看</span>' +
       '<button data-tp="prev">◀ 上一步</button>' +
@@ -3663,9 +3676,9 @@
       '<button data-tp="reset">从头</button>' +
       '</div>' +
       '<div class="grid-3">' +
-      figure('passOriginal', '原块 f(x,y)（已 −128）') +
-      figure('passTemp', '第 1 次：对每行做 1D DCT（行=y，列=v）') +
-      figure('passFinal', '第 2 次：对每列做 1D DCT（行=u，列=v）') +
+      figure('passOriginal', '原块 f(x,y)：已 −128，量程 ±128') +
+      figure('passTemp', '第 1 次：对每行做 1D DCT（行=y，列=v；量程 ±' + tempMax + '）') +
+      figure('passFinal', '第 2 次：对每列做 1D DCT（行=u，列=v；量程 ±' + finalMax + '）') +
       '</div>' +
       '<div class="dct-pass-row">' +
       canvasTag('passRow', '当前正在处理的那一行（或一列）：8 个像素与它的一维 DCT 结果') +
@@ -3749,10 +3762,10 @@
   function drawPassOriginal(canvas, block, highlightRow) {
     if (!canvas) return;
     const context = canvas.getContext('2d');
-    drawCells({ canvas: canvas, ctx: context, w: 380, h: 380 }, block.pixels, function (value) {
-      return grayColor(value + 128);
-    }, {
-      text: function (value) { return String(Math.round(value + 128)); },
+    /* 这张图是 DCT 的输入侧，必须显示送进变换的那组数（已 −128），
+       与右侧两张系数矩阵同一个值域、同一个色标，格子上的数才对得上手算结果。 */
+    drawCells({ canvas: canvas, ctx: context, w: 380, h: 380 }, block.pixels, shiftedBlockColor, {
+      text: function (value) { return String(Math.round(value)); },
       gridColor: 'rgba(255,255,255,0.55)'
     });
     drawPassHighlight(context, 380, 380, 'row', highlightRow);
@@ -3796,7 +3809,7 @@
     const output = new Float64Array(8);
     for (let i = 0; i < 8; i++) {
       if (axis === 'row') {
-        input[i] = block.pixels[index * 8 + i] + 128;
+        input[i] = block.pixels[index * 8 + i];
         output[i] = temporary[index * 8 + i];
       } else {
         input[i] = temporary[i * 8 + index];
@@ -3805,15 +3818,16 @@
     }
     context.clearRect(0, 0, target.w, target.h);
     const halfWidth = (target.w - 36) / 2;
-    /* 色块与柱状图都用和上方矩阵同一个量程：同一个数在三处颜色完全一致 */
+    /* 色块与柱状图都用和上方矩阵同一个量程：同一个数在三处颜色完全一致。
+       输入侧现在是移位值，量程跟着原块的 ±128 走，不再用 0–255。 */
     const tempScale = maxAbsCoefficient(temporary);
     const finalScale = maxAbsCoefficient(block.coefficients);
-    const chipsScale = axis === 'row' ? 255 : tempScale;
+    const chipsScale = axis === 'row' ? 128 : tempScale;
     drawValueChips(context, { x: 10, y: 6, w: halfWidth, h: target.h - 12 },
       axis === 'row'
-        ? '第 ' + (index + 1) + ' 行的 8 个像素（0–255，灰阶）'
+        ? '第 ' + (index + 1) + ' 行的 8 个像素 f（已 −128，量程 ±128；蓝 = 负 · 红 = 正）'
         : '第 ' + (index + 1) + ' 列的 8 个中间系数（蓝 = 负 · 红 = 正）',
-      input, axis === 'row', chipsScale);
+      input, false, chipsScale);
     drawStemStrip(context, { x: 26 + halfWidth, y: 6, w: halfWidth, h: target.h - 12 },
       axis === 'row'
         ? '→ 这一行的一维 DCT 结果（红 = 正 · 蓝 = 负）'
@@ -3821,9 +3835,9 @@
       output, true, axis === 'row' ? tempScale : finalScale);
   }
 
-  /* 8 个正方形色块拼成一条：像素行用灰阶（0–255 本身就是亮度），
-     系数列沿用全站发散色标（蓝 = 负、红 = 正、浅中性 = 接近 0），
-     避免把带符号的系数画成“越暗越负”的灰度，和上面的系数矩阵语义对齐。 */
+  /* 8 个正方形色块拼成一条：输入侧（已 −128 的像素行）与系数侧都沿用全站发散色标
+     （蓝 = 负、红 = 正、浅中性 = 接近 0），避免把带符号的量画成“越暗越负”的灰度，
+     和上面的三张矩阵语义对齐。isPixelRow 留给将来真要用 0–255 灰阶的场合。 */
   function drawValueChips(context, box, title, values, isPixelRow, scale, activeCount) {
     context.fillStyle = '#fff';
     context.fillRect(box.x, box.y, box.w, box.h);
