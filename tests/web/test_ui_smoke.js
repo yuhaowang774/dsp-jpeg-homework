@@ -611,7 +611,10 @@ test('默认 4:2:0 下色度局部对比完整且不出现说明文字行', func
   assert.ok(store.stage.innerHTML.indexOf('subCropBefore') >= 0, '缺少局部对比画布');
   assert.strictEqual(store.stage.innerHTML.indexOf('subCropNote'), -1, '不应出现局部对比说明文字');
   assert.strictEqual(store.stage.innerHTML.indexOf('subGroupNote'), -1, '不应出现采样组说明文字');
-  assert.strictEqual(store.subCropBefore.style.maxWidth, '280px', '局部对比画布显示宽度应放大到 280px');
+  assert.strictEqual(store.subCropBefore.style.maxWidth, '330px', '局部对比画布显示宽度应放大到 330px');
+  const html = store.stage.innerHTML;
+  assert.ok(html.indexOf('subCbOriginal') < html.indexOf('subCrOriginal') &&
+    html.indexOf('subCrOriginal') < html.indexOf('subCbSmall'), 'Cb/Cr 原图应分别排在下采样图上方');
 });
 
 test('步骤条可手动切换节点', function () {

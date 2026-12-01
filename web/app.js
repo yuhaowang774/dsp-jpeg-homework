@@ -2114,9 +2114,9 @@
      换个分析块，这块对比区就跟着换。 */
   const CROP_SIZE = 160;
   const CROP_CANVAS = 220;
-  /* 位图按 220 画（大于 160 的取样窗，不丢像素），显示宽度收到 280：
-     比最初占满半屏小一圈，又不至于缩成邮票；省下的两行说明文字正好让出高度。 */
-  const COMPARE_CANVAS_CAP = 280;
+  /* 位图按 220 画（大于 160 的取样窗，不丢像素），显示宽度用到 330：
+     色度取样格与局部对比图同宽，两行方图把演示台上下留白吃满。 */
+  const COMPARE_CANVAS_CAP = 330;
   let cropWindowCache = { key: '', window: null };
 
   /* 跟随分析块：以其像素质心为中心取窗，原点对齐到 8 像素（也就对齐了色度采样格），
@@ -2238,7 +2238,7 @@
     const method = shown === '422' ? '水平 2 个取平均，垂直保留' : '4 个色度样本平均成 1 个';
     const zoom = COMPARE_CANVAS_CAP / crop.size;
     return '<div class="sub-layout-head"><span>色度取样与局部对比</span>' +
-      '<em>左两列：当前块 Cb/Cr 的取样组；右列：同一局部放大前后。像素 (' + crop.x + ', ' + crop.y +
+      '<em>左列 Cb、中列 Cr：原 8×8 在上、下采样在下；右列：同一局部放大前后。像素 (' + crop.x + ', ' + crop.y +
       ') 起 ' + crop.size + '×' + crop.size + ' · 放大 ×' +
       (zoom >= 10 ? Math.round(zoom) : zoom.toFixed(1)) + ' · ' + label + '：' + method + '</em></div>';
   }
@@ -2285,18 +2285,19 @@
         figure('subCr', 'Cr 8×8（4:4:4 不降采样）') +
         compare.before + compare.after +
         '</div>' + budget + '</div>';
-      drawSampleGrid(setupCanvas('subCb', 200, 200, COMPARE_CANVAS_CAP), block.cb, 8, 8, 'cb');
-      drawSampleGrid(setupCanvas('subCr', 200, 200, COMPARE_CANVAS_CAP), block.cr, 8, 8, 'cr');
+      drawSampleGrid(setupCanvas('subCb', 220, 220, COMPARE_CANVAS_CAP), block.cb, 8, 8, 'cb');
+      drawSampleGrid(setupCanvas('subCr', 220, 220, COMPARE_CANVAS_CAP), block.cr, 8, 8, 'cr');
       drawBudgetGrids(block, cbSample, crSample);
       drawSubsampleCompare(crop, mode);
       return;
     }
     stage.innerHTML = '<div class="sub-layout">' + head +
       '<div class="sub-visual-grid">' +
+      /* 列优先：第一列 Cb 原图→下采样，第二列 Cr 原图→下采样，第三列局部对比前后 */
       figure('subCbOriginal', 'Cb 原 8×8 · 粗框 = 采样组') +
-      figure('subCbSmall', 'Cb 下采样 ' + sampleSize) +
-      compare.before +
       figure('subCrOriginal', 'Cr 原 8×8 · 同样的分组') +
+      compare.before +
+      figure('subCbSmall', 'Cb 下采样 ' + sampleSize) +
       figure('subCrSmall', 'Cr 下采样 ' + sampleSize) +
       compare.after +
       '</div>' + budget + '</div>';
@@ -2307,10 +2308,10 @@
        焦点组里的 4（或 2）个值直接写在格子上，取平均的结果写在右侧小图对应格里。 */
     const groupCols = 2;
     const groupRows = mode === '420' ? 2 : 1;
-    const cbOriginal = setupCanvas('subCbOriginal', 200, 200, COMPARE_CANVAS_CAP);
-    const crOriginal = setupCanvas('subCrOriginal', 200, 200, COMPARE_CANVAS_CAP);
-    const cbSmall = setupCanvas('subCbSmall', 200, 200, COMPARE_CANVAS_CAP);
-    const crSmall = setupCanvas('subCrSmall', 200, 200, COMPARE_CANVAS_CAP);
+    const cbOriginal = setupCanvas('subCbOriginal', 220, 220, COMPARE_CANVAS_CAP);
+    const crOriginal = setupCanvas('subCrOriginal', 220, 220, COMPARE_CANVAS_CAP);
+    const cbSmall = setupCanvas('subCbSmall', 220, 220, COMPARE_CANVAS_CAP);
+    const crSmall = setupCanvas('subCrSmall', 220, 220, COMPARE_CANVAS_CAP);
     const focus = { x: 0, y: 0 };
 
     function groupCellPositions() {
