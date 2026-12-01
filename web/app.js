@@ -55,7 +55,9 @@
       /* 这里的调用方要的是 0→1 的进度再乘 MCU 总数，所以用 linear；
          换成 steps 会返回「第几拍」的整数，乘上去直接溢出成 6 位数 */
       assembly: { trigger: '步骤10 拼接按钮', duration: 3600, easing: 'linear', transition: 'MCU 格点顺序点亮' },
-      idct: { trigger: '步骤13 IDCT 按钮', duration: 1280, easing: 'easeOutCubic', transition: '基函数累加 + 误差图更新' },
+      /* 08.3 与 05.7 同一节奏：64 项铺满 10.24 秒，一项一拍 160ms。
+         叠加的是反量化后的系数，满 64 项也不会回到原块——剩下的是量化与截断误差。 */
+      idctsum: { trigger: '步骤08.3 IDCT 逐项重建按钮', duration: 10240, easing: 'linear', transition: '反量化系数按 |q·Fq| 降序叠加 + 误差图更新' },
       tour: { trigger: '步骤01 扫描块按钮', duration: 7000, easing: 'easeInOutSine', transition: '仅重绘源图高亮层' },
       freqZoom: { trigger: '原理02 整体缩小演示', duration: 4200, easing: 'easeInOutSine', transition: '整幅图等比例缩小到 1/5 再放大回去，高细节随缩小消失' }
     },
@@ -121,7 +123,10 @@
     bitWriteStep: 0,
     decodeStep: 0,
     idctStep: 64,
+    idctOrder: [],
     dctView: 'coeff',
+    /* 05.3 内两幅图共用一页：basis = 8 个余弦基，weighted = 乘权重后相加 */
+    dctSumView: 'weighted',
     dctRow: -1,
     dctUseCount: 8,
     dctRowStep: 8,
@@ -141,6 +146,7 @@
     bitTimer: null,
     decodeTimer: null,
     idctTimer: null,
+    idctHold: null,
     tourTimer: null,
     /* 巡览开始前的分析块：巡览只是“扫一遍看看”，结束或被打断后要回到讲解用的那一块 */
     tourOrigin: null,
@@ -850,9 +856,9 @@
       state.decodeStep = 0;
       state.idctStep = 64;
       state.zigStep = 64;
-      /* 只在 DCT 章内保留当前子页（05.1…05.5），其他章节回到系数页。
+      /* 只在 DCT 章内保留当前子页（05.1…05.7），其他章节回到系数页。
          原来无条件写死 'coeff'，会让“改 QF / 换样例图”把 05.2/05.3/05.5 的内容
-         换成 05.4 的二维系数页，而步骤条与左侧说明还停在原来的子页。 */
+         换成 05.6 的二维系数页，而步骤条与左侧说明还停在原来的子页。 */
       state.dctView = currentDctView();
       state.dctRow = -1;
       state.dctRowStep = 8;
@@ -1238,50 +1244,36 @@
     {
       id: 'idct', short: 'IDCT', tag: '解码 03',
       title: 'IDCT 重建像素块',
-      lead: '反量化系数经过二维 IDCT 回到空间域，再加 128 并截断到 0–255。',
-      principle: '<p>IDCT 与 DCT 用同一组余弦基，只是转置相乘。浮点结果四舍五入后可能超出 0–255，需要截断，这一步也会带来少量误差。</p>',
-      formula: 'f(x,y) = 1/4·ΣuΣv C(u)C(v)F′(u,v)\n        ·cos((2y+1)uπ/16)·cos((2x+1)vπ/16)\n像素 = clamp(round(f + 128), 0, 255)',
-      tips: ['块内误差集中在高频纹理处', '块边界不连续 → 块效应', 'IDCT 本身不引入量化误差'],
+      lead: '和 DCT ⑦ 一样按权重从大到小逐项叠加，但这里的系数是量化后再反量化的：加满 64 项，重建块也不会变回原块。',
+      principle: '<p><b>同一组余弦基，不同的权重。</b>05.7 加的是原始 F(u,v)，这里加的是反量化后的 F′(u,v) = q(u,v)·Fq(u,v)。系数已经被取整，小系数还被砍成 0，所以这项重建从一开始就不是无损的。</p>' +
+        '<p><b>64 项全加完，误差仍在。</b>留下的是量化的账：取整、置零，再加一点截断到 0–255 的误差。IDCT 本身依旧可逆，误差不是它引入的。</p>',
+      formula: 'f(x,y) = 1/4·ΣuΣv C(u)C(v)F′(u,v)\n        ·cos((2y+1)uπ/16)·cos((2x+1)vπ/16)\nF′(u,v) = q(u,v)·round(F(u,v)/q(u,v))\n像素 = clamp(round(f + 128), 0, 255)',
+      tips: ['按 |q·Fq| 降序叠加，先看轮廓', '满 64 项仍有误差：量化不可逆', '被量化成 0 的项整项缺席'],
       params: function () {
         const block = encodedBlock();
         const decoded = decodedBlock();
+        const count = clamp(Math.round(state.idctStep), 0, 64);
+        const sum = accumulatedPixels(decoded, dctSumOrder(decoded.dequantized), count);
         let squared = 0;
         let maximum = 0;
         for (let i = 0; i < 64; i++) {
           const original = block.pixels[i] + 128;
-          const reconstructed = clamp(Math.round(decoded.pixels[i] + 128), 0, 255);
+          const reconstructed = clamp(Math.round(sum[i] + 128), 0, 255);
           const difference = original - reconstructed;
           squared += difference * difference;
           maximum = Math.max(maximum, Math.abs(difference));
         }
         const mse = squared / 64;
         return [
-          ['分量', state.component],
+          ['已叠加项', count + ' / 64'],
           ['块 MSE', mse.toFixed(2)],
           ['块 PSNR', mse === 0 ? '∞' : (10 * Math.log10(255 * 255 / mse)).toFixed(2) + ' dB'],
           ['最大像素误差', maximum]
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="idct">播放 IDCT 合成</button>';
+        return '<button class="primary" data-action="idct">重播 IDCT 重建动画</button>';
       }
-    },
-    {
-      id: 'recolor', short: '色度重建', tag: '解码 04',
-      title: '色度上采样与逆颜色变换',
-      lead: 'Cb/Cr 上采样回原尺寸，与 Y 合成 RGB 得到解码图像。',
-      principle: '<p>Cb/Cr 先双线性插值回原尺寸，再按逆矩阵恢复 RGB。编码端的下采样前做过平均，相当于先低通再抽取，避免混叠。</p><p>色度损失只让彩色边缘略微发糊，亮度细节基本都在。误差图放大 10 倍，块效应与色度误差才看得清。</p>',
-      formula: 'R = Y + 1.402(Cr−128)\nG = Y − 0.344136(Cb−128) − 0.714136(Cr−128)\nB = Y + 1.772(Cb−128)',
-      tips: ['PSNR 以 RGB 全部通道计算', '色度误差在彩色边缘更明显', 'QF 与采样格式共同决定最终码率'],
-      params: function () {
-        return [
-          ['采样格式', state.subsampling === '444' ? '4:4:4' : state.subsampling === '422' ? '4:2:2' : '4:2:0'],
-          ['质量因子 QF', state.Q],
-          ['PSNR', state.psnr.toFixed(2) + ' dB'],
-          ['压缩比', (state.width * state.height * 3 / state.encoded.stats.entropyBytes).toFixed(1) + '×（原始RGB/熵编码字节）']
-        ];
-      },
-      tools: function () { return ''; }
     },
     {
       id: 'visualLuma', short: '亮度颜色', tag: '原理 01',
@@ -1367,8 +1359,7 @@
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="matlab:1">下一节：70 组彩色率失真</button>' +
-          '<button data-action="goto" data-target="decode:3">回 08.4 看逐位对照表</button>';
+        return '<button class="primary" data-action="goto" data-target="matlab:1">下一节：70 组彩色率失真</button>';
       }
     },
     {
@@ -1619,22 +1610,22 @@
         }
       };
     },
-    /* ③ 之后、④ 之前：把「8 个基」换成「8 个基 × 各自的权重，用 + 连起来」。
-       讲义里那张图就是这页：上面一行 8 个点，下面一排余弦波面板用 + 相加。
-       它只给「合成式」长什么样，逐步叠加的动画留给下一页。 */
-    'dct:3': function () {
+    /* 05.3 合并原「8 个余弦基」与「8 个波 × 权重」两页：页内按钮切换两幅图。 */
+    'dct:2': function () {
       return {
-        short: 'DCT·合成',
-        title: 'DCT ④：8 个点 = 8 个余弦波之和',
-        lead: '同一行 8 个数换一种写法：每个余弦基乘上自己的权重 X(k)，8 项逐点相加，就回到原来那 8 个数。',
-        principle: '<p><b>换写法，不换数据。</b>上一页给出 8 个固定的余弦波；这一页把每个波乘上它在这一行上的权重 X(k)，8 项分成 2 行 4 列摆开、同一行内用 + 连起来，再看它们逐点相加的结果。</p>' +
-          '<p><b>权重是投影。</b>X(k) = 这一行与第 k 个波逐点相乘再求和。8 个波两两正交，所以每个波只认领属于自己的那一份，互不干扰，8 个权重可以各算各的。</p>' +
-          '<p><b>每格只看自己的波形。</b>面板高度按各自的峰值缩放，方便看形状；谁的分量重，要看 X(k) 的数值和上面那条小横条。8 项全加回去残差为 0——下一页把「一项一项加」的过程放慢来看。</p>',
-        formula: '先算 8 个权重：X(k) = Σn f(n)·C(k,n)\n第 k 项：X(k)·C(k,n)，n = 0…7\n合成：f(n) = Σk X(k)·C(k,n)  ← 8 项逐点相加\n8 项全用 → 逐像素残差 = 0；少用几项 = 先丢高频',
+        short: 'DCT·基与合成',
+        title: 'DCT ③：8 个余弦基，乘上权重再相加',
+        lead: '先看 8 个固定的余弦波；再把每个波乘上这一行的权重 X(k)，8 项逐点相加，就回到原来那 8 个数。',
+        principle: '<p><b>8 个波就是 8 根轴。</b>C(0) 是平的，k 越大一个 8 点行里塞进的半波越多。它们两两正交，撑起整个 8 维空间，任意 8 个数都能唯一写成它们的加权和——这就是「完备正交基」。</p>' +
+          '<p><b>换写法，不换数据。</b>把每个波乘上它在这一行上的权重 X(k)，8 项分成 2 行 4 列摆开、同一行内用 + 连起来，逐点相加就回到原来的 8 个数。</p>' +
+          '<p><b>权重是投影。</b>X(k) = 这一行与第 k 个波逐点相乘再求和。正交让每个波只认领自己的那一份，8 个权重各算各的。面板高度按各自峰值缩放，分量轻重看 X(k) 与小横条。</p>' +
+          '<p><b>8 项全加回去残差为 0</b>，DCT 本身不丢信息；下一页把「一项一项加」的过程放慢来看。</p>',
+        formula: 'C(k,n) = αk · cos[π(n + 1/2)k / 8]\nα0 = 1/√8，αk = 1/2（k > 0）\nX(k) = Σn f(n)·C(k,n)\nf(n) = Σk X(k)·C(k,n)  ← 8 项逐点相加\n8 项全用 → 逐像素残差 = 0；少用几项 = 先丢高频',
         tips: [
+          'k 越大波越密；k=0 是平线，只表示平均值',
+          '每条波上方那排数字 = C(k,0)…C(k,7)，红正蓝负',
           '每格 = 一个余弦波 × 它的权重，不是原图的 8 个像素',
           '面板高度按各自峰值缩放，谁重谁轻看 X(k) 与小横条',
-          '负权重 = 把这个波上下翻转再加',
           '8 项全加回到原行，一项不差；下一页看逐项逼近'
         ],
         params: function () {
@@ -1660,17 +1651,17 @@
           ];
         },
         tools: function () {
-          return '<button class="primary" data-action="goto" data-target="dct:4">下一张：一项一项加回来</button>' +
+          return '<button class="primary" data-action="goto" data-target="dct:3">下一张：一项一项加回来</button>' +
             '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
         }
       };
     },
-    'dct:4': function () {
+    'dct:3': function () {
       return {
         short: 'DCT·一维',
-        title: 'DCT ⑤：一行像素拆成 8 个余弦波',
-        lead: '③ 页的 8 个余弦基就是 8 根轴；这一页把这一行的权重算出来，再一项一项加回去。',
-        principle: '<p><b>接着前面几页。</b>② 页把这一行画成坐标系里的 8 个采样点，③ 页给出 8 个余弦基，④ 页摆出「8 个波 × 权重求和的合成式」。现在把合成的过程放慢：一项一项加回去。</p>' +
+        title: 'DCT ④：一行像素拆成 8 个余弦波',
+        lead: '05.3 的 8 个余弦基就是 8 根轴；这一页把这一行的权重算出来，再一项一项加回去。',
+        principle: '<p><b>接着前面几页。</b>05.2 把这一行画成坐标系里的 8 个采样点，05.3 给出 8 个余弦基和「8 个波 × 权重求和的合成式」。现在把合成的过程放慢：一项一项加回去。</p>' +
           '<p><b>为什么 8 个数一定拆得开？</b>8 点 DCT 的变换矩阵 T 是<b>正交矩阵</b>，它的 8 列就是 8 个余弦基 C(0)…C(7)：两两垂直（正交）、长度都归一。这 8 根轴合起来刚好撑满 8 维空间，构成一组<b>完备正交基</b>——就像平面上的 x、y 轴，只是搬到了 8 维。所以<b>任意 8 个采样点，都一定能写成这 8 个基的加权和，而且写法唯一</b>，一根轴都不用多、一根也不能少。</p>' +
           '<p><b>权重为什么好算？</b>两两垂直，投影互不干扰：某个基上的权重 = 这一行与它逐点相乘再求和（内积）。不用解 8 元方程组，8 个系数各算各的。</p>' +
           '<p><b>所以 DCT 本身不丢信息。</b>8 项全用残差为 0，像素原样回来；JPEG 省码率不是“表示不了”，而是主动把小权重丢掉（下一步量化）。右图演示的正是「一项一项加回来」的过程。</p>',
@@ -1703,13 +1694,13 @@
         },
         tools: function () {
           return '<button class="primary" data-action="basis">自动播放叠加</button>' +
-            '<button data-action="goto" data-target="dct:5">下一张：行列分解</button>' +
+            '<button data-action="goto" data-target="dct:4">下一张：行列分解</button>' +
             '<button data-action="prevBlock">上一块</button>';
         }
       };
     },
     /* ② 只画数据：一行 8 个像素画在坐标系里，不叠加任何余弦波。
-       先把「原始数据长什么样」看清楚，③ 才把余弦基端上来。 */
+       先把「原始数据长什么样」看清楚，05.3 才把余弦基端上来。 */
     'dct:1': function () {
       return {
         short: 'DCT·一行',
@@ -1741,39 +1732,15 @@
           ];
         },
         tools: function () {
-          return '<button class="primary" data-action="goto" data-target="dct:2">下一张：8 根坐标轴</button>' +
+          return '<button class="primary" data-action="goto" data-target="dct:2">下一张：8 个余弦基与合成</button>' +
             '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
         }
       };
     },
-    'dct:2': function () {
-      return {
-        short: 'DCT·基函数',
-        title: 'DCT ③：八种固定的余弦模式',
-        lead: '上一页把一行 8 个数画成了坐标系里的点；这一页看 DCT 要换上去的 8 根轴：k=0 是平的，k 越大，一个 8 点行里塞进的半波越多。',
-        principle: '<p><b>为什么是余弦。</b>一维 DCT 把每个 8 点行假想成左右对称延拓的偶函数，偶函数只用余弦就能拼出来，不需要正弦项——这正是“离散余弦变换”名字的由来。</p>' +
-          '<p><b>8 个波 = 8 根轴。</b>C(0) 是常数、C(1) 半个周期、…、C(7) 最密。它们两两正交（不同的波逐点相乘再求和为 0），8 根轴撑起整个 8 维空间、不多不少——这是一组<b>完备正交基</b>：任意 8 个像素都能唯一写成它们的加权和，下一页就把权重真的算出来。</p>' +
-          '<p><b>图上只有 8 个采样点。</b>蓝线是连续余弦，黄点才是 DCT 真正取值的位置 n = 0…7。换任何图像、任何块，这 8 个波都不变，变的只是权重 X(0)…X(7)。</p>',
-        formula: 'C(k, n) = αk · cos[π(n + 1/2)k / 8]\nα0 = 1/√8，αk = 1/2（k > 0）\nn = 0…7：每个波取 8 个点\n正交：Σn C(i,n)·C(j,n) = 0（i ≠ j）',
-        tips: ['k 是频率序号：k 越大，波越密', 'k=0 是一条平线，只表示平均值', '每条波上方那排数字 = 它的数组 C(k,0)…C(k,7)，红正蓝负', '这 8 个波与图像无关，换块也不变', '两两正交，权重才能各自独立算出来'],
-        params: function () {
-          return [
-            ['基函数个数', '8（k = 0…7）'],
-            ['k = 0 峰值', '1/√8 ≈ 0.354'],
-            ['k > 0 峰值', '1/2 = 0.5'],
-            ['正交性', 'Σ C(i)·C(j) = 0（i ≠ j）']
-          ];
-        },
-        tools: function () {
-          return '<button class="primary" data-action="goto" data-target="dct:3">下一张：8 个波怎么加起来</button>' +
-            '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
-        }
-      };
-    },
-    'dct:6': function () {
+    'dct:5': function () {
       return {
         short: 'DCT·二维',
-        title: 'DCT ⑦：64 张基图，64 个权重',
+        title: 'DCT ⑥：64 张基图，64 个权重',
         lead: '这一页看 64 个系数各自代表什么图案、单独一项能贡献多少。',
         principle: '<p><b>基图 = 纵向余弦 × 横向余弦。</b>u 管纵向条纹密度、v 管横向；(0,0) 是一片均匀，(7,7) 是最密的棋盘格。系数是权重而非亮度，负值只表示相位相反。</p>' +
           '<p><b>下方两图：</b>① 基图长什么样；② 乘上系数后对像素的加减，白提亮、黑压暗。</p>' +
@@ -1791,15 +1758,15 @@
         },
         tools: function () {
           return '<button class="primary" data-action="coefftour">逐项巡览</button>' +
-            '<button data-action="goto" data-target="dct:7">下一张：叠加重建</button>' +
+            '<button data-action="goto" data-target="dct:6">下一张：叠加重建</button>' +
             '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
         }
       };
     },
-    'dct:5': function () {
+    'dct:4': function () {
       return {
         short: 'DCT·行列',
-        title: 'DCT ⑥：二维 = 先逐行、再逐列做两次一维',
+        title: 'DCT ⑤：二维 = 先逐行、再逐列做两次一维',
         lead: '二维 DCT 没有新数学：先逐行做一维（横向频率），再逐列做一维（纵向频率）。',
         principle: '<p><b>第一遍只动横向：</b>每行做一次一维 DCT，8 行各做一次，得到一张中间矩阵——此时纵向还是像素坐标。</p>' +
           '<p><b>第二遍动纵向：</b>对中间矩阵的每列再做一次，纵向也变成频率，才得到 F(u,v)，矩阵式 F = T·f·Tᵀ。拆成两次一维是 2×8³ 次乘加，直接按二维算要 64²，计算量只剩 1/4——可分离性正是 JPEG 当年能跑在慢速硬件上的原因。</p>',
@@ -1815,14 +1782,14 @@
         },
         tools: function () {
           return '<button class="primary" data-action="twopass">重播行列动图</button>' +
-            '<button data-action="goto" data-target="dct:6">下一张：二维系数</button>';
+            '<button data-action="goto" data-target="dct:5">下一张：二维系数</button>';
         }
       };
     },
-    'dct:7': function () {
+    'dct:6': function () {
       return {
         short: 'DCT·重建',
-        title: 'DCT ⑧：64 项加权相加 = 原块',
+        title: 'DCT ⑦：64 项加权相加 = 原块',
         lead: '把 64 项按权重从大到小一层层叠上去：前几项搭出轮廓，其余项补细纹；全部加完，与原块分毫不差。',
         principle: '<p><b>按 |F| 降序叠加。</b>前 3 项常占七成以上能量，只叠它们就能看出明暗结构；后面几十项数值很小，只补细纹。因为基图两两正交，按 |F| 排序与“每步挑残差最大”结果完全一样。</p>' +
           '<p><b>64 项全加完误差为 0</b>，这才是 DCT 无损的含义。真正的损失在下一步量化：取整、把小系数砍成 0。</p>' +
@@ -2147,6 +2114,9 @@
      换个分析块，这块对比区就跟着换。 */
   const CROP_SIZE = 160;
   const CROP_CANVAS = 220;
+  /* 位图按 220 画（大于 160 的取样窗，不丢像素），显示宽度收到 280：
+     比最初占满半屏小一圈，又不至于缩成邮票；省下的两行说明文字正好让出高度。 */
+  const COMPARE_CANVAS_CAP = 280;
   let cropWindowCache = { key: '', window: null };
 
   /* 跟随分析块：以其像素质心为中心取窗，原点对齐到 8 像素（也就对齐了色度采样格），
@@ -2261,25 +2231,31 @@
     drawSampleGrid(setupCanvas('subBillCr', size, size), crSample.data, crSample.width, crSample.height, 'cr');
   }
 
-  function subsampleCompareMarkup(crop, mode) {
+  /* 2×3 视觉区共用的说明条：左两列讲当前块的色度取样，右列看同一局部的放大前后。 */
+  function subsampleLayoutHead(crop, mode) {
     const shown = mode === '444' ? '420' : mode;
     const label = shown === '422' ? '4:2:2' : '4:2:0';
     const method = shown === '422' ? '水平 2 个取平均，垂直保留' : '4 个色度样本平均成 1 个';
-    const zoom = CROP_CANVAS / crop.size;
-    return '<div class="sub-compare">' +
-      '<div class="sub-compare-head">局部对比<span>像素 (' + crop.x + ', ' + crop.y + ') 起 ' + crop.size + '×' + crop.size +
-      ' · 放大 ×' + (zoom >= 10 ? Math.round(zoom) : zoom.toFixed(1)) + ' · ' + label + '：' + method +
-      '</span></div>' +
-      '<div class="grid-2">' +
-      figure('subCropBefore', '采样前 · 4:4:4，色度逐像素保留') +
-      figure('subCropAfter', '采样后 · ' + label + ' 重建（色度插值放大）' +
-        (mode === '444' ? '<br>当前参数为 4:4:4，这里用 4:2:0 举例' : '')) +
-      '</div><p class="note" id="subCropNote"></p></div>';
+    const zoom = COMPARE_CANVAS_CAP / crop.size;
+    return '<div class="sub-layout-head"><span>色度取样与局部对比</span>' +
+      '<em>左两列：当前块 Cb/Cr 的取样组；右列：同一局部放大前后。像素 (' + crop.x + ', ' + crop.y +
+      ') 起 ' + crop.size + '×' + crop.size + ' · 放大 ×' +
+      (zoom >= 10 ? Math.round(zoom) : zoom.toFixed(1)) + ' · ' + label + '：' + method + '</em></div>';
+  }
+
+  function subsampleCompareFigures(mode) {
+    const shown = mode === '444' ? '420' : mode;
+    const label = shown === '422' ? '4:2:2' : '4:2:0';
+    return {
+      before: figure('subCropBefore', '采样前 · 4:4:4，色度逐像素保留'),
+      after: figure('subCropAfter', '采样后 · ' + label + ' 重建（色度插值放大）' +
+        (mode === '444' ? '<br>当前参数为 4:4:4，这里用 4:2:0 举例' : ''))
+    };
   }
 
   function drawSubsampleCompare(crop, mode) {
-    const before = setupCanvas('subCropBefore', CROP_CANVAS, CROP_CANVAS);
-    const after = setupCanvas('subCropAfter', CROP_CANVAS, CROP_CANVAS);
+    const before = setupCanvas('subCropBefore', CROP_CANVAS, CROP_CANVAS, COMPARE_CANVAS_CAP);
+    const after = setupCanvas('subCropAfter', CROP_CANVAS, CROP_CANVAS, COMPARE_CANVAS_CAP);
     if (!before || !after) return;
     const shown = mode === '444' ? '420' : mode;
     const planes = cropPlanes(crop);
@@ -2290,25 +2266,6 @@
     const afterRGB = Codec.ycbcrToRgb(planes.y, cbAfter, crAfter, size, size);
     drawRGBInto(before, beforeRGB, size, size);
     drawRGBInto(after, afterRGB, size, size);
-    let maxCb = 0;
-    let maxCr = 0;
-    let total = 0;
-    for (let i = 0; i < size * size; i++) {
-      const deltaCb = Math.abs(cbAfter[i] - planes.cb[i]);
-      const deltaCr = Math.abs(crAfter[i] - planes.cr[i]);
-      if (deltaCb > maxCb) maxCb = deltaCb;
-      if (deltaCr > maxCr) maxCr = deltaCr;
-      total += deltaCb + deltaCr;
-    }
-    const note = document.getElementById('subCropNote');
-    if (note) {
-      const observation = (maxCb + maxCr) < 3
-        ? '这块颜色本来就平，下采样几乎改不动它——4:2:0 只在颜色交界处吃亏。'
-        : '颜色交界变软、细密的彩色纹路被抹平；亮度边缘仍然清晰，因为 Y 一个样本都没丢。';
-      note.innerHTML = observation +
-        '该区域色度最大偏差 ΔCb/ΔCr = ' + Math.round(maxCb) + ' / ' + Math.round(maxCr) +
-        '，平均 ' + (total / (size * size * 2)).toFixed(1) + '（0–255）。';
-    }
   }
 
   function renderSubsampleStep() {
@@ -2318,23 +2275,31 @@
     const crSample = subsampleChroma(block.cr, mode);
     const sampleSize = cbSample.width + ' × ' + cbSample.height;
     const crop = chromaCropWindow();
-    const compare = subsampleCompareMarkup(crop, mode);
+    const head = subsampleLayoutHead(crop, mode);
+    const compare = subsampleCompareFigures(mode);
     const budget = budgetMarkup(mode, cbSample, crSample);
     if (mode === '444') {
-      stage.innerHTML = '<div class="grid-2">' + figure('subCb', 'Cb 8×8（4:4:4 不降采样）') +
-        figure('subCr', 'Cr 8×8（4:4:4 不降采样）') + '</div>' + budget + compare;
-      drawSampleGrid(setupCanvas('subCb', 200, 200), block.cb, 8, 8, 'cb');
-      drawSampleGrid(setupCanvas('subCr', 200, 200), block.cr, 8, 8, 'cr');
+      stage.innerHTML = '<div class="sub-layout">' + head +
+        '<div class="sub-visual-grid mode-444">' +
+        figure('subCb', 'Cb 8×8（4:4:4 不降采样）') +
+        figure('subCr', 'Cr 8×8（4:4:4 不降采样）') +
+        compare.before + compare.after +
+        '</div>' + budget + '</div>';
+      drawSampleGrid(setupCanvas('subCb', 200, 200, COMPARE_CANVAS_CAP), block.cb, 8, 8, 'cb');
+      drawSampleGrid(setupCanvas('subCr', 200, 200, COMPARE_CANVAS_CAP), block.cr, 8, 8, 'cr');
       drawBudgetGrids(block, cbSample, crSample);
       drawSubsampleCompare(crop, mode);
       return;
     }
-    stage.innerHTML = '<div class="grid-4">' +
+    stage.innerHTML = '<div class="sub-layout">' + head +
+      '<div class="sub-visual-grid">' +
       figure('subCbOriginal', 'Cb 原 8×8 · 粗框 = 采样组') +
       figure('subCbSmall', 'Cb 下采样 ' + sampleSize) +
+      compare.before +
       figure('subCrOriginal', 'Cr 原 8×8 · 同样的分组') +
-      figure('subCrSmall', 'Cr 下采样 ' + sampleSize) + '</div>' +
-      '<p class="note" id="subGroupNote"></p>' + budget + compare;
+      figure('subCrSmall', 'Cr 下采样 ' + sampleSize) +
+      compare.after +
+      '</div>' + budget + '</div>';
     drawBudgetGrids(block, cbSample, crSample);
 
     /* ---- 采样方法演示：粗框标出采样组，鼠标指到哪组就展开哪组 ----
@@ -2342,12 +2307,10 @@
        焦点组里的 4（或 2）个值直接写在格子上，取平均的结果写在右侧小图对应格里。 */
     const groupCols = 2;
     const groupRows = mode === '420' ? 2 : 1;
-    const groupText = groupRows === 2 ? '2×2 的 4 个样本' : '水平 2 个样本，垂直不合并';
-    const cbOriginal = setupCanvas('subCbOriginal', 200, 200);
-    const crOriginal = setupCanvas('subCrOriginal', 200, 200);
-    const cbSmall = setupCanvas('subCbSmall', 200, 200);
-    const crSmall = setupCanvas('subCrSmall', 200, 200);
-    const groupNote = document.getElementById('subGroupNote');
+    const cbOriginal = setupCanvas('subCbOriginal', 200, 200, COMPARE_CANVAS_CAP);
+    const crOriginal = setupCanvas('subCrOriginal', 200, 200, COMPARE_CANVAS_CAP);
+    const cbSmall = setupCanvas('subCbSmall', 200, 200, COMPARE_CANVAS_CAP);
+    const crSmall = setupCanvas('subCrSmall', 200, 200, COMPARE_CANVAS_CAP);
     const focus = { x: 0, y: 0 };
 
     function groupCellPositions() {
@@ -2383,17 +2346,6 @@
         { labels: [{ x: focus.x, y: focus.y, text: cbAverage.toFixed(1) }] });
       drawSampleGrid(crSmall, crSample.data, crSample.width, crSample.height, 'cr',
         { labels: [{ x: focus.x, y: focus.y, text: crAverage.toFixed(1) }] });
-      if (groupNote) {
-        groupNote.innerHTML = '<b>当前采样组：第 ' + (group.startY + 1) + ' 行、第 ' + (group.startX + 1) +
-          ' 列</b>（' + groupText + '）：Cb ' + cbValues.map(function (value) { return Math.round(value); }).join(' / ') +
-          ' → 平均 <b>' + cbAverage.toFixed(1) + '</b>，写成 Cb′ (' + (focus.y + 1) + ', ' + (focus.x + 1) + ')；' +
-          'Cr ' + crValues.map(function (value) { return Math.round(value); }).join(' / ') +
-          ' → 平均 <b>' + crAverage.toFixed(1) + '</b>。' +
-          (groupRows === 2
-            ? '这 4 个像素的亮度 Y 各存 1 个样本、一个不丢，只有色度被合并。'
-            : '这 2 个像素的亮度 Y 各存 1 个样本，只有色度在水平方向被合并。') +
-          '鼠标移到任一色度网格上可切换采样组。';
-      }
     }
 
     paintGroup();
@@ -2450,7 +2402,6 @@
     const view = state.dctView;
     if (view === 'shift') { renderDctShift(); return; }
     if (view === 'twopass') { renderDctTwoPass(); return; }
-    if (view === 'basisGrid') { renderDctCosinePage(); return; }
     if (view === 'rowPlot') { renderDctRowPlot(); return; }
     if (view === 'sumBasis') { renderDctSumPage(); return; }
     if (view === 'oneD') { renderDctOneD(); return; }
@@ -2458,11 +2409,9 @@
     renderDctBasisView();
   }
 
-  /* ② 基函数页：8 个固定的余弦模式。
-     这一页不讲某一行像素，只回答「DCT 用的那 8 个波长什么样」；
-     拆出来以后，一维页不用再挤 8 张小图，两张主图能各占半屏。 */
-  function renderDctCosinePage() {
-    stage.innerHTML = '<figure class="dct-1d-figure">' +
+  /* 8 个余弦基的图 + 公式：原来单独成页，现在作为 05.3 的「basis」视图。 */
+  function dctCosineMarkup() {
+    return '<figure class="dct-1d-figure">' +
       canvasTag('dctCosineGrid', '八种固定余弦模式 k=0…7，每个波在 n=0…7 上取 8 个点，波上方是这 8 个采样值组成的数组') +
       '<figcaption>8 个波完全由公式决定：k 越大，一个 8 点行里塞进的半波越多；黄点是 n = 0…7 的采样位置，' +
       '每条波上方那排数字就是它的数组 C(k,0)…C(k,7)（红 = 正、蓝 = 负）</figcaption>' +
@@ -2484,7 +2433,6 @@
       '<span class="dcf-note"><span class="dcf-m">Σ<sub><i>n</i></sub> <i>C</i>(<i>i</i>,<i>n</i>)·<i>C</i>(<i>j</i>,<i>n</i>) = 0</span>（<span class="dcf-m"><i>i</i> ≠ <i>j</i></span>），两两正交</span>' +
       '</div>' +
       '</div>';
-    drawCosineGrid(setupCanvas('dctCosineGrid', 1240, 620));
   }
 
   function drawCosineGrid(target) {
@@ -3151,9 +3099,10 @@
     }
   }
 
-  function drawRebuildBars(target, order, count) {
+  function drawRebuildBars(target, order, count, values, maxLabel) {
     const context = target.ctx;
-    const coefficients = encodedBlock().coefficients;
+    /* 05.7 用原始系数；08.3 传入反量化系数，画的是真正送进 IDCT 的权重 */
+    const coefficients = values || encodedBlock().coefficients;
     context.clearRect(0, 0, target.w, target.h);
     const left = 34;
     const right = target.w - 16;
@@ -3180,7 +3129,7 @@
     context.font = '10.5px Consolas, monospace';
     context.textAlign = 'left';
     context.textBaseline = 'top';
-    context.fillText('|F| 最大', left, 2);
+    context.fillText(maxLabel || '|F| 最大', left, 2);
     context.fillText('第 1 项（最大）', left, bottom + 5);
     context.textAlign = 'right';
     context.fillText('第 64 项（最小）', right, bottom + 5);
@@ -3626,8 +3575,9 @@
     context.fillText('n', plotRight, plotBottom + 22);
   }
 
-  /* ---- ④ 合成式：8 个点 = 8 个余弦波 × 权重，逐点相加 --------------------
-     讲义「图 4」那张：上面一行 8 个采样点，下面一排余弦波面板用 + 连起来。
+  /* ---- 05.3 合成式：8 个点 = 8 个余弦波 × 权重，逐点相加 --------------------
+     原 05.3 的「8 个余弦基」并进这一页，用顶部按钮在 basis / weighted 两幅图之间切换。
+     讲义「图 4」那张是 weighted：上面一行 8 个采样点，下面两排余弦波面板用 + 连起来。
      每格画出「X(k)·C(k,n)」的波形与 8 个样本点，高度按各自峰值归一（看得清形状），
      分量轻重由 X(k) 的数值和下面的小横条表达，不靠面板高度比大小。 */
   /* 画布高度按「上排采样图 + 两行面板」配比：452 的旧布局把 8 格挤成一条细长的行，
@@ -3636,32 +3586,63 @@
 
   function renderDctSumPage() {
     if (typeof state.dctRow !== 'number' || state.dctRow < 0 || state.dctRow > 7) state.dctRow = bestRowOfBlock();
-    const row = state.dctRow;
-    const shifted = dctRowValues(row).shifted;
-    stage.innerHTML = '<div class="dct-1d-top"><div class="dct-row-picker">' +
-      Array.from({ length: 8 }, function (_, index) {
-        return '<button data-index="' + index + '" class="' + (index === row ? 'on' : '') + '">第 ' + (index + 1) + ' 行</button>';
-      }).join('') +
-      '<span class="note">任选一行：8 个波不变，8 个权重跟着换</span></div></div>' +
-      '<div class="dct-strips single"><div class="dct-strip-col">' +
-      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
-      '<div class="dct-cells">' +
-      Array.from(shifted).map(function (value) {
-        const rgb = shiftedBlockColor(value);
-        return '<span style="background:rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ');color:' +
-          textColor(rgb) + '">' + Math.round(value) + '</span>';
-      }).join('') +
-      '</div></div></div>' +
-      '<figure class="dct-1d-figure">' +
-      canvasTag('dctSumPage', '上面是一行 8 个采样点，下面两行 8 格是 8 个余弦波各乘权重（上排 k = 0–3，下排 k = 4–7），逐点相加等于上面那 8 个数') +
-      '</figure>' +
-      '<p class="note">上面还是这 8 个数；下面两行 8 格（上排 k = 0–3、下排 k = 4–7）是「第 k 个余弦波 × 它的权重 X(k)」。' +
-      '每格高度按各自峰值缩放，分量轻重看 X(k) 的数字与面板里的小横条；' +
-      '<b>8 项逐点相加就回到上面那 8 个数</b>（残差 0），所以 DCT 本身不丢信息。' +
-      '下一页把「一项一项加」的过程放慢来看。</p>';
+    const basisView = state.dctSumView === 'basis';
+    const tabs = '<div class="dct-sum-tabs">' +
+      '<button type="button" data-sumview="basis" class="' + (basisView ? 'on' : '') + '">① 8 个余弦基</button>' +
+      '<button type="button" data-sumview="weighted" class="' + (basisView ? '' : 'on') + '">② 乘权重后相加</button>' +
+      '<span class="note">' + (basisView ? '8 个波与图像无关，换块也不变' : '任选一行：8 个波不变，8 个权重跟着换') + '</span>' +
+      '</div>';
+
+    if (basisView) {
+      stage.innerHTML = '<div class="dct-1d-top">' + tabs + '</div>' + dctCosineMarkup() +
+        '<p class="note">这 8 个波就是 DCT 的 8 根轴：k 越大半波越多，两两正交。' +
+        '切到「乘权重后相加」看它们怎么组成当前这一行的 8 个数。</p>';
+    } else {
+      const row = state.dctRow;
+      const shifted = dctRowValues(row).shifted;
+      stage.innerHTML = '<div class="dct-1d-top">' + tabs + '<div class="dct-row-picker">' +
+        Array.from({ length: 8 }, function (_, index) {
+          return '<button data-index="' + index + '" class="' + (index === row ? 'on' : '') + '">第 ' + (index + 1) + ' 行</button>';
+        }).join('') + '</div></div>' +
+        '<div class="dct-strips single"><div class="dct-strip-col">' +
+        '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
+        '<div class="dct-cells">' +
+        Array.from(shifted).map(function (value) {
+          const rgb = shiftedBlockColor(value);
+          return '<span style="background:rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ');color:' +
+            textColor(rgb) + '">' + Math.round(value) + '</span>';
+        }).join('') +
+        '</div></div></div>' +
+        '<figure class="dct-1d-figure">' +
+        canvasTag('dctSumPage', '上面是一行 8 个采样点，下面两行 8 格是 8 个余弦波各乘权重（上排 k = 0–3，下排 k = 4–7），逐点相加等于上面那 8 个数') +
+        '</figure>' +
+        '<p class="note">上面还是这 8 个数；下面两行 8 格（上排 k = 0–3、下排 k = 4–7）是「第 k 个余弦波 × 它的权重 X(k)」。' +
+        '每格高度按各自峰值缩放，分量轻重看 X(k) 的数字与面板里的小横条；' +
+        '<b>8 项逐点相加就回到上面那 8 个数</b>（残差 0），所以 DCT 本身不丢信息。' +
+        '下一页把「一项一项加」的过程放慢来看。</p>';
+    }
+
+    Array.prototype.forEach.call(stage.querySelectorAll('[data-sumview]'), function (button) {
+      button.addEventListener('click', function () {
+        const view = button.getAttribute('data-sumview');
+        if (view !== 'basis' && view !== 'weighted') return;
+        if (view === state.dctSumView) return;
+        stopVisualAnimations();
+        state.dctSumView = view;
+        renderDctSumPage();
+        fitStageToViewport();
+      });
+    });
+    if (basisView) {
+      drawCosineGrid(setupCanvas('dctCosineGrid', DCT_SUM_CANVAS.w, DCT_SUM_CANVAS.h));
+      return;
+    }
+
     Array.prototype.forEach.call(stage.querySelectorAll('.dct-row-picker button'), function (button) {
       button.addEventListener('click', function () {
-        const index = Number(button.getAttribute('data-index'));
+        const raw = button.getAttribute('data-index');
+        if (raw === null) return;
+        const index = Number(raw);
         if (!isFinite(index) || index === state.dctRow) return;
         stopVisualAnimations();
         state.dctRow = index;
@@ -6082,7 +6063,11 @@
   const QF_EXP_LEVELS = [5, 8, 12, 16, 20, 25, 32, 40, 50, 65, 80, 95];
   const QF_EXP_SHOW = [50, 20, 5];
   const QF_EXP_WINDOW = 192;
-  const QF_EXP_CELL = 230;
+  /* 三档放大图的上限跟着演示台可用高度走：1080p 放到 400px 让方块看得清，
+     1366×768 等矮屏自动收回，免得第二排图掉出屏幕。 */
+  function qfExpCellCap() {
+    return Math.max(240, Math.min(400, Math.floor((stageViewportHeight() - 150) / 2)));
+  }
 
   /* 测试窗固定取风景示例图（DEMO_PHOTOS 第一张）中心一块 192×192，只取 Y：
      内容随机，指标才不会被规则图案的“量化相位”带出锯齿；
@@ -6373,12 +6358,13 @@
   /* 09.2 三档放大：只画对照图（曲线挪到 09.3） */
   function drawQfDistortion(data, shown) {
     const size = data.size;
-    const source = setupCanvas('qfSource', size, size, QF_EXP_CELL);
+    const cap = qfExpCellCap();
+    const source = setupCanvas('qfSource', size, size, cap);
     if (source) drawPlaneInto(source, data.plane, size, size);
     shown.forEach(function (row) {
-      const recon = setupCanvas('qfRecon' + row.quality, size, size, QF_EXP_CELL);
+      const recon = setupCanvas('qfRecon' + row.quality, size, size, cap);
       if (recon) drawPlaneInto(recon, row.recon, size, size);
-      const error = setupCanvas('qfError' + row.quality, size, size, QF_EXP_CELL);
+      const error = setupCanvas('qfError' + row.quality, size, size, cap);
       if (error) drawErrorInto(error, data.plane, row.recon, size, data.gain);
     });
   }
@@ -6441,121 +6427,60 @@
     return maximum;
   }
 
+  /* 08.3 逐项重建：与 05.7 同款四联图 + 步进条，权重换成反量化系数；
+     多留一张误差图，让「加满 64 项仍有量化误差」一直看得见。 */
   function renderIdctStep() {
-    const block = encodedBlock();
-    const decoded = decodedBlock();
-    const original = new Float64Array(64);
-    const reconstructed = new Float64Array(64);
-    const error = new Float64Array(64);
-    for (let i = 0; i < 64; i++) {
-      original[i] = block.pixels[i] + 128;
-      reconstructed[i] = clamp(Math.round(decoded.pixels[i] + 128), 0, 255);
-      error[i] = reconstructed[i] - original[i];
-    }
-    const maximumError = idctErrorMaximum(block, decoded);
-    stage.innerHTML = '<div class="grid-3">' +
-      figure('idctOriginal', '原始像素块') +
-      figure('idctRestored', 'IDCT 重建块') +
-      figure('idctError', '像素误差（重建−原始）') +
-      '</div><p class="note" id="idctReadout"></p><div style="margin-top:8px">' + statBlock([
-        ['分量', state.component],
-        ['块 MSE', mean(Array.from(error).map(function (v) { return v * v; })).toFixed(2)],
-        ['块 PSNR', blockPsnr(original, reconstructed).toFixed(2) + ' dB'],
-        ['最大误差', maximumError]
-      ]) + '</div>';
-    drawCells(setupCanvas('idctOriginal', 360, 360), original, grayColor, {
-      text: function (value) { return String(Math.round(value)); }, gridColor: 'rgba(255,255,255,0.55)'
+    if (typeof state.idctStep !== 'number') state.idctStep = 64;
+    stage.innerHTML = '<div class="dct-use-row">' +
+      '<span class="note">逐项叠加：按 |q·Fq| 从大到小，一次加一项；量化后的权重已不再是原系数</span>' +
+      idctStepButtons(state.idctStep) +
+      '</div>' +
+      '<div class="dct-rebuild-row4">' +
+      figure('idctOriginal', '① 原始像素块（目标）') +
+      figure('idctRestored', '② 当前重建块：已叠加项之和（+128）') +
+      figure('idctTerm', '③ 刚加入的那一项 q(u,v)·Fq(u,v)·B(u,v)：白=加亮，黑=压暗（按该项峰值归一化）') +
+      figure('idctBasisIndex', '④ 64 张基图 B(u,v)：行 u = 纵向频率，列 v = 横向频率；蓝框 = 本步加入的那一项，淡色 = 还没轮到，点任意一张跳到它加入的那一步') +
+      '</div>' +
+      '<div class="idct-detail-row">' +
+      figure('idctError', '⑤ 像素误差（重建−原始）：满 64 项也不为 0，这正是量化留下的账') +
+      figure('idctBars', '64 项按 |q·Fq| 从大到小排开：蓝 = 已叠加，灰 = 还没用上；矮柱 = 被量化成 0') +
+      '</div>' +
+      '<p class="note" id="idctReadout"></p>' +
+      '<div style="margin-top:8px" id="idctStats"></div>';
+    Array.prototype.forEach.call(stage.querySelectorAll('.dct-use-row button'), function (button) {
+      button.addEventListener('click', function () {
+        const set = button.getAttribute('data-set');
+        if (set !== null) { applyIdctStep(Number(set)); return; }
+        if (button.getAttribute('data-play') !== null) {
+          if (state.idctTimer || state.idctHold) {
+            stopVisualAnimations();
+            syncIdctButtons();
+          } else {
+            startIdctSum(state.idctStep);
+          }
+          return;
+        }
+        applyIdctStep(state.idctStep + Number(button.getAttribute('data-step')));
+      });
     });
-    drawCells(setupCanvas('idctRestored', 360, 360), reconstructed, grayColor, {
-      text: function (value) { return String(Math.round(value)); }, gridColor: 'rgba(255,255,255,0.55)'
-    });
-    drawCells(setupCanvas('idctError', 360, 360), error, function (value) {
-      return heatColor(value, maximumError);
-    }, {
-      text: function (value) { return value === 0 ? '' : formatValue(value); }, gridColor: 'rgba(255,255,255,0.55)'
-    });
-  }
-
-  function blockPsnr(original, reconstructed) {
-    let squared = 0;
-    for (let i = 0; i < 64; i++) {
-      const difference = original[i] - reconstructed[i];
-      squared += difference * difference;
+    const indexCanvas = document.getElementById('idctBasisIndex');
+    if (indexCanvas) {
+      indexCanvas.addEventListener('click', function (event) {
+        const geometry = rebuildBasisGeometry(REBUILD_BASIS_SIZE);
+        const rectangle = indexCanvas.getBoundingClientRect();
+        if (!rectangle.width || !rectangle.height) return;
+        const x = (event.clientX - rectangle.left) / rectangle.width * REBUILD_BASIS_SIZE;
+        const y = (event.clientY - rectangle.top) / rectangle.height * REBUILD_BASIS_SIZE;
+        if (x < geometry.left || y < geometry.top) return;
+        const column = clamp(Math.floor((x - geometry.left) / geometry.step), 0, 7);
+        const row = clamp(Math.floor((y - geometry.top) / geometry.step), 0, 7);
+        const order = dctSumOrder(decodedBlock().dequantized);
+        const position = order.indexOf(row * 8 + column);
+        if (position >= 0) applyIdctStep(position + 1);
+      });
     }
-    const mse = squared / 64;
-    return mse === 0 ? Infinity : 10 * Math.log10(255 * 255 / mse);
-  }
-
-  /* 解码 04：原始 / 一次重建 / 误差三张主视图。 */
-  function renderRecolorStep() {
-    const stats = state.encoded.stats;
-    stage.innerHTML = '<div class="grid-3">' +
-      figure('finalOriginal', '原始 RGB') +
-      figure('finalDecoded', '解码重建 RGB') +
-      figure('finalError', '误差 ×10') +
-      '</div><div style="margin-top:12px">' + metricCards([
-        ['PSNR', state.psnr.toFixed(2) + ' dB', 'RGB 全通道'],
-        ['压缩比', (state.width * state.height * 3 / stats.entropyBytes).toFixed(1) + '×', '原始RGB / 熵编码字节'],
-        ['总位数', stats.totalBits, 'bit'],
-        ['采样格式', state.subsampling === '444' ? '4:4:4' : state.subsampling === '422' ? '4:2:2' : '4:2:0', '色度分辨率'],
-        ['质量因子 QF', state.Q, '控制量化步长'],
-        ['块效应', state.Q < 30 ? '低 QF 通常更明显' : state.Q < 70 ? '可能有轻微块效应' : '通常较弱', '主观观察']
-      ]) + '</div>' + matlabReferenceHTML();
-    drawRGBInto(setupCanvas('finalOriginal', 440, 440), state.rgb, state.width, state.height);
-    drawRGBInto(setupCanvas('finalDecoded', 440, 440), state.decoded.rgb, state.width, state.height);
-    drawRGBDifference(setupCanvas('finalError', 440, 440));
-  }
-
-  function subsamplingText(mode) {
-    return mode === '444' ? '4:4:4' : mode === '422' ? '4:2:2' : '4:2:0';
-  }
-
-  /* MATLAB 实测对照：只在“1024 风景示例 + 页面像素与实验输入同一份”时出现。 */
-  function matlabReferenceHTML() {
-    const reference = window.COLOR_REFERENCE;
-    if (!reference || !Array.isArray(reference.cases)) return '';
-    if (state.width !== reference.width || state.height !== reference.height) return '';
-    if (state.imageName.indexOf('风景示例') !== 0) return '';
-    const stats = state.encoded.stats;
-    const zeroFraction = stats.zeroCount / Math.max(1, stats.coefficientCount);
-    const current = reference.cases.filter(function (item) {
-      return item.subsampling === state.subsampling && item.quality === state.Q;
-    })[0];
-    let live;
-    if (current) {
-      const bitDifference = stats.totalBits - current.entropyBits;
-      const psnrDifference = state.psnr - current.psnr;
-      const fileDifference = stats.fileBytes - current.fileBytes;
-      live = '<b>当前设置</b>（' + subsamplingText(state.subsampling) + ' · QF ' + state.Q + '）：' +
-        '熵位 ' + stats.totalBits + ' / ' + current.entropyBits + '（差 ' + bitDifference + '）、' +
-        '文件 ' + stats.fileBytes + ' / ' + current.fileBytes + ' B（差 ' + fileDifference + '）、' +
-        'PSNR ' + state.psnr.toFixed(4) + ' / ' + current.psnr.toFixed(4) + ' dB（差 ' + Math.abs(psnrDifference).toFixed(4) + '）、' +
-        '零系数 ' + (100 * zeroFraction).toFixed(2) + ' / ' + (100 * current.zeroFraction).toFixed(2) + '%';
-    } else {
-      live = '当前 QF ' + state.Q + ' 不在 MATLAB 采样档位（' + reference.qualities.join(' / ') +
-        '）内，下表为已实测档位。';
-    }
-    const rows = reference.cases.map(function (item) {
-      const hit = item.subsampling === state.subsampling && item.quality === state.Q;
-      return '<tr class="' + (hit ? 'hit' : '') + '">' +
-        '<td>' + subsamplingText(item.subsampling) + '</td>' +
-        '<td>' + item.quality + '</td>' +
-        '<td>' + item.entropyBits + '</td>' +
-        '<td>' + item.fileBytes + '</td>' +
-        /* 与 07.4 / 08.4 读数同口径：分母是熵编码字节（含末尾补位，不含表、标记与 FF00 填充） */
-        '<td>' + (state.width * state.height * 3 / ((item.entropyBits + item.paddingBits) / 8)).toFixed(1) + '×</td>' +
-        '<td>' + item.psnr.toFixed(3) + '</td>' +
-        '<td>' + (100 * item.zeroFraction).toFixed(2) + '</td></tr>';
-    }).join('');
-    return '<details class="matlab-ref">' +
-      '<summary class="matlab-ref-head">MATLAB 实测对照<span>同一份 1024×1024 像素（无损 PNG 导出）、同一套量化表与 Huffman 表；着色行 = 当前设置（点此展开）</span></summary>' +
-      '<p class="matlab-ref-live">' + live + '</p>' +
-      '<div class="matlab-ref-scroll"><table><thead><tr><th>采样</th><th>QF</th><th>熵位</th>' +
-      '<th>文件字节</th><th>压缩比（熵编码）</th><th>PSNR</th><th>零系数%</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div>' +
-      '<p class="matlab-ref-foot">数据来源：src/run_color_experiment.m（' + reference.generatedBy + '，' +
-      reference.generatedAt + '）；网页复算与 MATLAB 逐位相同，差值应为 0。</p>' +
-      '</details>';
+    drawIdctViews();
+    syncIdctButtons();
   }
 
   /* ------------------------------------------------------------------ */
@@ -7878,23 +7803,18 @@
     canvas.addEventListener('pointercancel', release);
   }
 
-  /* 解码 04 只有一页渲染，保留别名以维持 RENDERERS 与 STEPS 的下标对齐。 */
-  function renderRecolorTailStep() {
-    renderRecolorStep();
-  }
-
   const RENDERERS = [
     renderSourceStep, renderColorStep, renderSubsampleStep, renderBlockStep,
     renderDctStep, renderQuantStep, renderZigzagStep, renderRleStep,
     renderHuffmanStep, renderBitstreamStep, renderDecEntropyStep,
-    renderDequantStep, renderIdctStep, renderRecolorTailStep,
+    renderDequantStep, renderIdctStep,
     renderVisualLumaStep, renderVisualFreqStep, renderOpeningStep,
     renderMatlabColorStep, renderMatlabRateStep,
-    /* 19：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
+    /* 18：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
     renderYccPlanesStep,
-    /* 20：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
+    /* 19：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
     renderFrequencySolidStep,
-    /* 21–24：09 章量化失真实验四页（设计 → 三档放大 → 曲线 → 交叉验证） */
+    /* 20–23：09 章量化失真实验四页（设计 → 三档放大 → 曲线 → 交叉验证） */
     renderQfDesignStep,
     renderQfDistortionStep,
     renderQfCurveStep,
@@ -7940,7 +7860,7 @@
         else if (action === 'rle') startRleAnim();
         else if (action === 'bitwrite') startBitWriteAnim();
         else if (action === 'assembly') startAssemblyAnim();
-        else if (action === 'idct') startIdctAnim();
+        else if (action === 'idct') startIdctSum(0);
         else if (action === 'tour') startBlockTour();
         else if (action === 'twopass') startDctTwoPass();
         else if (action === 'goto') gotoChapter(button.getAttribute('data-target'));
@@ -8046,11 +7966,12 @@
     });
   }
 
-  /* DCT 拆成 8 张演示页，每页共用 STEPS[4]，靠子步骤决定画哪一版 */
-  /* 八页的顺序：① 移位 → ② 一行像素画在坐标系里（只画数据，不叠余弦）→ ③ 8 个余弦基
-     → ④ 合成式：8 个波 × 权重用 + 连起来 → ⑤ 一维拆解（逐项叠加）
-     → ⑥ 行列分解 → ⑦ 二维系数 → ⑧ 叠加 = 原块 */
-  const DCT_VIEWS = ['shift', 'rowPlot', 'basisGrid', 'sumBasis', 'oneD', 'twopass', 'coeff', 'rebuild'];
+  /* DCT 拆成 7 张演示页，每页共用 STEPS[4]，靠子步骤决定画哪一版。
+     原来的 05.3「8 个余弦基」并入 05.3「合成式」：页内按钮切换 basis / weighted。 */
+  /* 七页的顺序：① 移位 → ② 一行像素画在坐标系里（只画数据，不叠余弦）
+     → ③ 8 个余弦基 + 合成式（8 个波 × 权重用 + 连起来）→ ④ 一维拆解（逐项叠加）
+     → ⑤ 行列分解 → ⑥ 二维系数 → ⑦ 叠加 = 原块 */
+  const DCT_VIEWS = ['shift', 'rowPlot', 'sumBasis', 'oneD', 'twopass', 'coeff', 'rebuild'];
 
   /* 当前教学节点对应的 DCT 子页；非 DCT 章节沿用系数页 */
   function currentDctView() {
@@ -8079,19 +8000,23 @@
     state.flowIndex = clamp(index, 0, FLOW_ENTRIES.length - 1);
     const entry = FLOW_ENTRIES[state.flowIndex];
     state.step = entry.step;
-    /* 二维系数页（DCT ⑦）从 (0,0) 起，进来就自动逐项巡览；其余页沿用“默认选 AC 最大项” */
-    state.selectedCoeff = entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced ? 0 : -1;
+    /* 二维系数页（DCT ⑥）从 (0,0) 起，进来就自动逐项巡览；其余页沿用“默认选 AC 最大项” */
+    state.selectedCoeff = entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced ? 0 : -1;
     state.dctView = currentDctView();
+    /* 每次进入 DCT 章都从合成式那幅图开始，页内按钮再切到 8 个余弦基 */
+    state.dctSumView = 'weighted';
     state.dctRow = -1;
-    /* 一维页（DCT ⑤）从 0 项开始（进入后自动叠一遍），其余 DCT 页停在「已完成」态 */
-    state.dctUseCount = entry.chapter === 'dct' && entry.subIndex === 4 ? 0 : 8;
+    /* 一维页（DCT ④）从 0 项开始（进入后自动叠一遍），其余 DCT 页停在「已完成」态 */
+    state.dctUseCount = entry.chapter === 'dct' && entry.subIndex === 3 ? 0 : 8;
     state.dctRowStep = 8;
     state.dctColStep = 8;
     state.dctPassStep = 16;
-    /* 重建页（DCT ⑧）从 0 项起（进入后自动逐项叠加并循环）；减少动态偏好时直接停在「全部 64」 */
-    state.dctSumStep = entry.chapter === 'dct' && entry.subIndex === 7 && !ANIM.reduced ? 0 : 64;
+    /* 重建页（DCT ⑦）从 0 项起（进入后自动逐项叠加并循环）；减少动态偏好时直接停在「全部 64」 */
+    state.dctSumStep = entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced ? 0 : 64;
     /* Zigzag 页从 0 格起（进入后自动循环扫描）；减少动态效果时保留完整序列 */
     state.zigStep = entry.chapter === 'packResult' && entry.subIndex === 0 && !ANIM.reduced ? 0 : 64;
+    /* 08.3 IDCT 与 05.7 一样进页即从 0 项逐项叠加；减少动态效果时停在全部 64 项 */
+    state.idctStep = entry.chapter === 'decode' && entry.subIndex === 2 && !ANIM.reduced ? 0 : 64;
     state.quantStep = 64;
     state.quantFocus = -1;
     state.assemblyStep = state.encoded ? state.encoded.mcus.length : 0;
@@ -8120,38 +8045,38 @@
      否则接投影、按 F11 重排后这些页会定格在半途、不再循环。 */
   function scheduleAutoplay(entry) {
     if (!entry) return;
-    /* 行列分解页（DCT ⑥，subIndex 5）：进来就自动播一遍逐行 → 逐列的动图，之后循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced) {
+    /* 行列分解页（DCT ⑤，subIndex 4）：进来就自动播一遍逐行 → 逐列的动图，之后循环 */
+    if (entry.chapter === 'dct' && entry.subIndex === 4 && !ANIM.reduced) {
       state.dctPassHold = setTimeout(function () {
         state.dctPassHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 5) startDctTwoPass();
+        if (current && current.chapter === 'dct' && current.subIndex === 4) startDctTwoPass();
       }, 600);
     }
-    /* 一维分解页（DCT ⑤，subIndex 4）：从 0 项起自动叠一遍，
+    /* 一维分解页（DCT ④，subIndex 3）：从 0 项起自动叠一遍，
        比一进来就停在「8 项已完成」更能说明「逐项逼近」这件事 */
-    if (entry.chapter === 'dct' && entry.subIndex === 4 && !ANIM.reduced) {
+    if (entry.chapter === 'dct' && entry.subIndex === 3 && !ANIM.reduced) {
       state.dctBasisHold = setTimeout(function () {
         state.dctBasisHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 4) startBasis();
+        if (current && current.chapter === 'dct' && current.subIndex === 3) startBasis();
       }, 700);
     }
-    /* 逐项重建页（DCT ⑧，subIndex 7）：进来先清空，再匀速一项一拍叠加，满 64 项后循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 7 && !ANIM.reduced) {
+    /* 逐项重建页（DCT ⑦，subIndex 6）：进来先清空，再匀速一项一拍叠加，满 64 项后循环 */
+    if (entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced) {
       state.dctSumHold = setTimeout(function () {
         state.dctSumHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 7) startBasisSum(0);
+        if (current && current.chapter === 'dct' && current.subIndex === 6) startBasisSum(0);
       }, 600);
     }
-    /* 二维系数页（DCT ⑦，subIndex 6）：进来先按 (u,v) 顺序逐项巡览，
+    /* 二维系数页（DCT ⑥，subIndex 5）：进来先按 (u,v) 顺序逐项巡览，
        一拍换一项，走完 64 项停一下再从头循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced) {
+    if (entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced) {
       state.coeffTourHold = setTimeout(function () {
         state.coeffTourHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 6) startCoeffTour(0);
+        if (current && current.chapter === 'dct' && current.subIndex === 5) startCoeffTour(0);
       }, 600);
     }
     /* Zigzag 页（编码 07.1）：进来 600ms 后自动从 0 扫到 64，之后持续循环 */
@@ -8160,6 +8085,15 @@
         state.zigHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
         if (current && current.chapter === 'packResult' && current.subIndex === 0) playZigzag(0);
+      }, 600);
+    }
+    /* 08.3 解码 IDCT：与 DCT ⑦ 同一套逐项叠加，满 64 项后停一下再循环，
+       让观众反复看到“重建块逼近原块，但量化误差一直在”。 */
+    if (entry.chapter === 'decode' && entry.subIndex === 2 && !ANIM.reduced) {
+      state.idctHold = setTimeout(function () {
+        state.idctHold = null;
+        const current = FLOW_ENTRIES[state.flowIndex];
+        if (current && current.chapter === 'decode' && current.subIndex === 2) startIdctSum(0);
       }, 600);
     }
   }
@@ -8392,7 +8326,7 @@
     /* 之前在别的 DCT 子页（例如快捷键 B）：必须按整页流程跳到一维页，
        否则新布局既不重算“一屏装下”（画布拿到满尺寸），步骤条与左侧说明也停在原页。 */
     if (state.dctView !== 'oneD') {
-      gotoChapter('dct:4');
+      gotoChapter('dct:3');
       if (state.step !== 4 || state.dctView !== 'oneD') return;
       stopVisualAnimations();
     }
@@ -8434,7 +8368,7 @@
     stopVisualAnimations();
     /* 同 startBasis：换子页一律走整页渲染，尺寸与导航才会一致 */
     if (state.dctView !== 'rebuild') {
-      gotoChapter('dct:7');
+      gotoChapter('dct:6');
       if (state.step !== 4 || state.dctView !== 'rebuild') return;
       stopVisualAnimations();
     }
@@ -8473,7 +8407,7 @@
     stopZigzag();
     stopLumaDemo();
     stopZoomDemo();
-    ['quantTimer', 'qfTimer', 'rleTimer', 'bitTimer', 'decodeTimer', 'idctTimer', 'tourTimer', 'zigTimer', 'zigHold', 'dctPassTimer', 'dctPassHold', 'dctBasisHold', 'dctSumTimer', 'dctSumHold', 'coeffTourTimer', 'coeffTourHold', 'assemblyTimer'].forEach(function (key) {
+    ['quantTimer', 'qfTimer', 'rleTimer', 'bitTimer', 'decodeTimer', 'idctTimer', 'idctHold', 'tourTimer', 'zigTimer', 'zigHold', 'dctPassTimer', 'dctPassHold', 'dctBasisHold', 'dctSumTimer', 'dctSumHold', 'coeffTourTimer', 'coeffTourHold', 'assemblyTimer'].forEach(function (key) {
       if (state[key]) {
         clearInterval(state[key]);
         state[key] = null;
@@ -8498,7 +8432,7 @@
     stopVisualAnimations();
     if (state.dctView !== 'twopass') {
       /* 这一页只有本页按钮会调到这里，导航本来就对；但重新布局必须走整页渲染，
-         才能重算“一屏装下”。不用 gotoChapter：它会给 dct:4 再排一次自动播放，
+         才能重算“一屏装下”。不用 gotoChapter：它会给 dct:3 再排一次自动播放，
          万一在状态不一致的时刻进来就会反复重排。 */
       state.dctView = 'twopass';
       render();
@@ -8769,60 +8703,152 @@
     return sum;
   }
 
-  function startIdctAnim() {
-    if (state.step !== 12) return;
-    if (state.idctTimer) clearInterval(state.idctTimer);
-    const decoded = decodedBlock();
-    state.idctOrder = Array.from({ length: 64 }, function (_, index) { return index; })
-      .sort(function (a, b) { return Math.abs(decoded.dequantized[b]) - Math.abs(decoded.dequantized[a]); });
-    state.idctStep = 0;
-    refreshIdct();
-    const total = 32;
-    let tick = 0;
-    state.idctTimer = setInterval(function () {
-      tick += 1;
-      const next = Math.min(64, Math.round(ANIM.progress('idct', tick, total) * 64));
-      if (next !== state.idctStep) {
-        state.idctStep = next;
-        refreshIdct();
-      }
-      if (tick >= total) {
-        state.idctStep = 64;
-        refreshIdct();
-        clearInterval(state.idctTimer);
-        state.idctTimer = null;
-      }
-    }, ANIM.interval('idct', total));
+  function idctStepButtons(count) {
+    function cls(value) { return value === count ? ' class="on"' : ''; }
+    return '<button data-set="0"' + cls(0) + '>清空</button>' +
+      '<button data-step="-1">◀ 上一步</button>' +
+      '<button data-step="1">下一步 ▶</button>' +
+      '<button data-play="1" id="irPlay">播放</button>' +
+      '<button data-step="8">+8 项</button>' +
+      '<button data-set="16"' + cls(16) + '>前 16</button>' +
+      '<button data-set="32"' + cls(32) + '>前 32</button>' +
+      '<button data-set="64"' + cls(64) + '>全部 64</button>';
   }
 
-  function refreshIdct() {
+  function syncIdctButtons() {
+    Array.prototype.forEach.call(stage.querySelectorAll('.dct-use-row button'), function (button) {
+      const value = button.getAttribute('data-set');
+      if (value === null) return;
+      button.classList.toggle('on', Number(value) === state.idctStep);
+    });
+    const play = document.getElementById('irPlay');
+    if (play) play.textContent = (state.idctTimer || state.idctHold) ? '暂停' : '播放';
+  }
+
+  function applyIdctStep(count) {
+    stopVisualAnimations();
+    state.idctStep = clamp(Math.round(count), 0, 64);
+    drawIdctViews();
+    syncIdctButtons();
+    refreshStepParams();
+  }
+
+  /* 与 05.7 drawDctRebuildViews 同构，只是权重来自解码器实际使用的反量化系数。
+     每一步都重画原块、当前重建、刚加入项、基图索引、误差图和权重柱，
+     所以“量化误差一直没消失”不是口头的结论，而是能逐帧看到的数。 */
+  function drawIdctViews() {
     const block = encodedBlock();
     const decoded = decodedBlock();
-    const restoredCanvas = document.getElementById('idctRestored');
-    const errorCanvas = document.getElementById('idctError');
-    const readout = document.getElementById('idctReadout');
-    if (!restoredCanvas || !errorCanvas) return;
+    if (!block || !decoded) return;
+    const count = clamp(Math.round(typeof state.idctStep === 'number' ? state.idctStep : 64), 0, 64);
+    const order = dctSumOrder(decoded.dequantized);
+    const original = new Float64Array(64);
     const reconstructed = new Float64Array(64);
-    if (state.idctStep >= 64) {
-      for (let i = 0; i < 64; i++) reconstructed[i] = clamp(Math.round(decoded.pixels[i] + 128), 0, 255);
-    } else {
-      const sum = accumulatedPixels(decoded, state.idctOrder, state.idctStep);
-      for (let i = 0; i < 64; i++) reconstructed[i] = clamp(Math.round(sum[i] + 128), 0, 255);
-    }
-    drawCells({ canvas: restoredCanvas, ctx: restoredCanvas.getContext('2d'), w: 360, h: 360 },
-      reconstructed, grayColor, { text: function (value) { return String(Math.round(value)); }, gridColor: 'rgba(255,255,255,0.55)' });
     const error = new Float64Array(64);
-    for (let i = 0; i < 64; i++) error[i] = reconstructed[i] - (block.pixels[i] + 128);
-    const errorMaximum = idctErrorMaximum(block, decoded);
-    /* 与静态页 renderIdctStep 保持同一套绘制参数：动画重画时同样标出像素误差，
-       否则播放一遍后第三张图会丢掉全部数字。 */
-    drawCells({ canvas: errorCanvas, ctx: errorCanvas.getContext('2d'), w: 360, h: 360 },
-      error, function (value) { return heatColor(value, errorMaximum); },
-      { text: function (value) { return value === 0 ? '' : formatValue(value); }, gridColor: 'rgba(255,255,255,0.55)' });
-    if (readout) {
-      readout.textContent = '已叠加 ' + state.idctStep + '/64 个基函数' +
-        (state.idctStep >= 64 ? '，IDCT 完成。' : '。');
+    for (let i = 0; i < 64; i++) original[i] = block.pixels[i] + 128;
+    const sum = accumulatedPixels(decoded, order, count);
+    let squared = 0;
+    let worst = 0;
+    for (let i = 0; i < 64; i++) {
+      reconstructed[i] = clamp(Math.round(sum[i] + 128), 0, 255);
+      error[i] = reconstructed[i] - original[i];
+      squared += error[i] * error[i];
+      worst = Math.max(worst, Math.abs(error[i]));
     }
+    const mse = squared / 64;
+    const cellStyle = { text: function (value) { return String(Math.round(value)); }, gridColor: 'rgba(255,255,255,0.55)' };
+    drawCells(setupCanvas('idctOriginal', 360, 360), original, grayColor, cellStyle);
+    drawCells(setupCanvas('idctRestored', 360, 360), reconstructed, grayColor, cellStyle);
+
+    const termCanvas = setupCanvas('idctTerm', 340, 340);
+    if (termCanvas) {
+      const term = new Float64Array(64);
+      if (count > 0) {
+        const index = order[count - 1];
+        const weight = decoded.dequantized[index];
+        const u = Math.floor(index / 8);
+        const v = index % 8;
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) term[y * 8 + x] = weight * basisValue(u, v, x, y);
+        }
+      }
+      let peak = 1 / 64;
+      for (let i = 0; i < 64; i++) peak = Math.max(peak, Math.abs(term[i]));
+      drawCells(termCanvas, term, function (value) {
+        const level = clamp(Math.round(128 + 124 * value / peak), 0, 255);
+        return [level, level, level];
+      }, { gridColor: 'rgba(148,163,184,0.45)' });
+      /* 量化后很多高频项整项为 0，面板会是一片灰；直接标明原因，免得看起来像没画出来 */
+      if (count > 0 && decoded.dequantized[order[count - 1]] === 0) {
+        const context = termCanvas.ctx;
+        context.fillStyle = 'rgba(255,255,255,0.88)';
+        context.font = '600 24px system-ui, sans-serif';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText('这一项被量化成 0', termCanvas.w / 2, termCanvas.h / 2);
+      }
+    }
+
+    drawRebuildBasisIndex(setupCanvas('idctBasisIndex', REBUILD_BASIS_SIZE, REBUILD_BASIS_SIZE), order, count);
+    const errorScale = Math.max(1, worst);
+    drawCells(setupCanvas('idctError', 300, 300), error, function (value) {
+      return heatColor(value, errorScale);
+    }, {
+      text: function (value) { return value === 0 ? '' : formatValue(value); }, gridColor: 'rgba(255,255,255,0.55)'
+    });
+    drawRebuildBars(setupCanvas('idctBars', 1120, 230), order, count, decoded.dequantized, '|q·Fq| 最大');
+
+    const readout = document.getElementById('idctReadout');
+    if (readout) {
+      const lastIndex = count > 0 ? order[count - 1] : -1;
+      const lastText = lastIndex < 0 ? '' :
+        '刚加入第 ' + count + ' 项 (' + Math.floor(lastIndex / 8) + ',' + (lastIndex % 8) +
+        ')：反量化权重 q·Fq = ' + formatValue(decoded.dequantized[lastIndex]) + '。';
+      readout.textContent = '已叠加 ' + count + '/64 项（按 |q·Fq| 降序）。' + lastText +
+        (count >= 64
+          ? 'IDCT 完成：与原块最大误差 ' + worst + '、MSE ' + mse.toFixed(2) + '；量化取整 / 置零的误差不会随加满 64 项而消失。'
+          : '当前最大误差 ' + worst + '；继续叠加逼近量化后的目标，但不会回到原块。');
+    }
+    const stats = document.getElementById('idctStats');
+    if (stats) {
+      stats.innerHTML = statBlock([
+        ['分量', state.component],
+        ['块 MSE', mse.toFixed(2)],
+        ['块 PSNR', mse === 0 ? '∞' : (10 * Math.log10(255 * 255 / mse)).toFixed(2) + ' dB'],
+        ['最大像素误差', worst]
+      ]);
+    }
+  }
+
+  /* 一轮 = 64 项，节奏与 DCT ⑦ 完全一致；加满停 1.6 秒再从头，形成循环动图 */
+  function startIdctSum(startCount) {
+    if (state.step !== 12) return;
+    stopVisualAnimations();
+    const decoded = decodedBlock();
+    state.idctOrder = dctSumOrder(decoded.dequantized);
+    let count = clamp(Math.round(typeof startCount === 'number' ? startCount : state.idctStep), 0, 64);
+    if (count >= 64) count = 0;
+    state.idctStep = count;
+    drawIdctViews();
+    syncIdctButtons();
+    refreshStepParams();
+    state.idctTimer = setInterval(function () {
+      if (state.step !== 12) { stopVisualAnimations(); return; }
+      count += 1;
+      state.idctStep = Math.min(64, count);
+      drawIdctViews();
+      syncIdctButtons();
+      refreshStepParams();
+      if (count >= 64) {
+        clearInterval(state.idctTimer);
+        state.idctTimer = null;
+        state.idctHold = setTimeout(function () {
+          state.idctHold = null;
+          const current = FLOW_ENTRIES[state.flowIndex];
+          if (current && current.chapter === 'decode' && current.subIndex === 2 && !ANIM.reduced) startIdctSum(0);
+        }, 1600);
+      }
+    }, ANIM.interval('idctsum', 64));
   }
 
   function refreshSourceCanvas() {
@@ -8904,22 +8930,23 @@
   const FLOW_CHAPTERS = [
     /* 开篇单独成一章，编号 00。每章显式写 code：插入序章也不会让 01–09 与
        子步骤号（如 05.5）整体顺延，步骤条与面板标题里的编号始终稳定。 */
-    { id: 'opening', short: '开篇', title: '开篇：JPEG 压缩的两条心理视觉原理', code: '00', steps: [16] },
-    { id: 'luma', short: '亮度与色度', title: '亮度与色度：人眼更依赖亮度', code: '01', steps: [14] },
+    { id: 'opening', short: '开篇', title: '开篇：JPEG 压缩的两条心理视觉原理', code: '00', steps: [15] },
+    { id: 'luma', short: '亮度与色度', title: '亮度与色度：人眼更依赖亮度', code: '01', steps: [13] },
     /* 02 章两页：02.1 找区域/缩小演示，02.2 把两块区域立起来做立体对比 */
-    { id: 'freq', short: '低频与高频', title: '低频与高频：人眼靠低频认物体', code: '02', steps: [15, 20] },
+    { id: 'freq', short: '低频与高频', title: '低频与高频：人眼靠低频认物体', code: '02', steps: [14, 19] },
     /* 03 章两页：先把整幅 RGB 图换成 Y/Cb/Cr 三张分量图，再进入 8×8 分块 */
-    { id: 'input', short: '输入解码', title: '输入：从 JPG 解码出 RGB，再换成 YCbCr 三分量', code: '03', steps: [19, 0] },
+    { id: 'input', short: '输入解码', title: '输入：从 JPG 解码出 RGB，再换成 YCbCr 三分量', code: '03', steps: [18, 0] },
     { id: 'prep', short: '编码准备', title: '编码准备：YCbCr、色度采样与分块', code: '04', steps: [1, 2, 3] },
-    { id: 'dct', short: 'DCT', title: 'DCT：把 8×8 块换成 64 个余弦权重', code: '05', steps: [4, 4, 4, 4, 4, 4, 4, 4] },
+    /* 05.3 同时收下原来的「8 个余弦基」与「乘权重后相加」，由页内切换按钮换图 */
+    { id: 'dct', short: 'DCT', title: 'DCT：把 8×8 块换成 64 个余弦权重', code: '05', steps: [4, 4, 4, 4, 4, 4, 4] },
     { id: 'quant', short: '量化', title: '量化：系数域中真正丢信息的一步', code: '06', steps: [5] },
     { id: 'packResult', short: '码流与结果', title: 'Zigzag/Huffman 与熵编码输出', code: '07', steps: [6, 7, 8, 9] },
-    { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12, 13] },
+    { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12] },
     /* 实验章提前：量化失真四页放在所有实验最前面，09 章号接在 08 解码之后；
        它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
-    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与振铃', code: '09', steps: [21, 22, 23, 24] },
+    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与振铃', code: '09', steps: [20, 21, 22, 23] },
     /* MATLAB 批量实测：只保留讲解价值最高的两页（彩色率失真、70 组率失真曲线） */
-    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 批量实验数据', code: '10', steps: [17, 18] }
+    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 批量实验数据', code: '10', steps: [16, 17] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {

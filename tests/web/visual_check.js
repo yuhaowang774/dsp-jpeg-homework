@@ -16,7 +16,8 @@ const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const OUT = path.join(ROOT, 'results', 'web_screenshots');
-const URL = pathToFileURL(path.join(ROOT, 'web', 'index.html')).href;
+/* 默认 file:// 直接打开；CI 或受限浏览器可用 DEMO_URL 指向本地 HTTP 服务 */
+const URL = process.env.DEMO_URL || pathToFileURL(path.join(ROOT, 'web', 'index.html')).href;
 /* 常见投影/笔记本分辨率（1536×864 = 1920×1080 屏 125% 缩放）：32 个节点的演示舞台都应无需滚动 */
 const FIT_VIEWPORTS = [
   { width: 1280, height: 720 },
@@ -26,7 +27,7 @@ const FIT_VIEWPORTS = [
   { width: 1920, height: 1080 }
 ];
 const SHOT_VIEWPORT = { width: 1920, height: 1080 };
-const EXPECTED_NODES = 32;
+const EXPECTED_NODES = 31;
 /* 这些按钮只切块或跳页，不是动画 */
 const NON_ANIMATION_ACTIONS = new Set(['goto', 'prevBlock', 'nextBlock']);
 
@@ -112,7 +113,9 @@ async function overflowOf(page) {
 
 async function run() {
   prepareOutput();
-  const browser = await chromium.launch();
+  /* 本机若没装 Playwright 自带的 chromium，可用 PLAYWRIGHT_CHANNEL=msedge 走系统 Edge */
+  const channel = process.env.PLAYWRIGHT_CHANNEL;
+  const browser = await chromium.launch(channel ? { channel: channel } : {});
   try {
     /* 1. 逐节点：截图 + 文字检查 */
     let session = await openPage(browser, SHOT_VIEWPORT);
@@ -155,10 +158,16 @@ async function run() {
     check('animation_buttons_clicked', animationClicks);
     if (animationClicks < 10) fail('只点到 ' + animationClicks + ' 个动画按钮，可能选择器失效');
 
-    /* 3. IDCT 动画中途应逐项叠加，而不是停在 2/64 再跳到 64 */
+    /* 3. 08.3 与 05.7 同款的逐项重建：中途逐项叠加，满 64 项仍报出量化误差 */
     const idctNode = await findNode(page, function (text) { return /IDCT/.test(text); });
     if (idctNode >= 0) {
       await gotoNode(page, idctNode, 400);
+      const canvases = await page.locator('#stage canvas').evaluateAll(function (nodes) {
+        return nodes.map(function (node) { return node.id; });
+      });
+      ['idctOriginal', 'idctRestored', 'idctTerm', 'idctBasisIndex', 'idctError', 'idctBars'].forEach(function (id) {
+        if (canvases.indexOf(id) < 0) fail('08.3 缺少视图 ' + id);
+      });
       const idctButton = page.locator('#stepTools button[data-action="idct"]');
       if (await idctButton.count()) {
         await idctButton.click();
@@ -167,9 +176,13 @@ async function run() {
         const match = mid.match(/已叠加 (\d+)\/64/);
         check('idct_mid_readout', mid.trim());
         if (!match || Number(match[1]) <= 2) fail('IDCT 动画中途读数异常：' + mid);
-        await page.waitForTimeout(1500);
-        const end = await page.locator('#idctReadout').innerText();
+        let end = mid;
+        for (let i = 0; i < 70 && end.indexOf('64/64') < 0; i++) {
+          await page.waitForTimeout(200);
+          end = await page.locator('#idctReadout').innerText();
+        }
         if (end.indexOf('64/64') < 0) fail('IDCT 动画结束读数异常：' + end);
+        if (end.indexOf('量化取整 / 置零的误差不会') < 0) fail('08.3 满 64 项后没有说明量化误差仍在：' + end);
       } else {
         fail('IDCT 节点没有 idct 按钮');
       }

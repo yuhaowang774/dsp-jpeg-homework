@@ -89,6 +89,11 @@ function element(id, tag) {
         const attrs = match[1];
         const button = element('', 'button');
         button._parsed = true;
+        const attrPattern = /([\w-]+)="([^"]*)"/g;
+        let attrMatch;
+        while ((attrMatch = attrPattern.exec(attrs)) !== null) {
+          button.attrs[attrMatch[1]] = attrMatch[2];
+        }
         const idMatch = /id="([^"]+)"/.exec(attrs);
         const actionMatch = /data-action="([^"]+)"/.exec(attrs);
         const indexMatch = /data-index="([^"]+)"/.exec(attrs);
@@ -235,7 +240,6 @@ const expectedByStepId = {
   decEntropy: ['decodeBitStrip'],
   dequant: ['dqOriginal', 'dqQuantized', 'dqTable', 'dqRestored'],
   idct: ['idctOriginal', 'idctRestored', 'idctError'],
-  recolor: ['finalOriginal', 'finalDecoded', 'finalError'],
   visualLuma: ['hvsLumaOrig', 'hvsLumaY', 'hvsLumaColor'],
   visualLumaCompare: ['hvsOriginal', 'hvsLowChroma', 'hvsLowLuma'],
   visualFreq: ['hvsRegionMap', 'hvsZoomCanvas', 'hvsZoomPlay', 'hvsZoomInfo'],
@@ -253,7 +257,6 @@ const expectedByStepId = {
 const expectedByDctView = {
   shift: ['shiftOriginal', 'shiftCentered', 'shiftReadout'],
   rowPlot: ['dctSrcThumb', 'dctSrcRow', 'dctRowPlot'],
-  basisGrid: ['dctCosineGrid'],
   sumBasis: ['dctSumPage'],
   oneD: ['dctRowBasis', 'dctRowCoeff'],
   twopass: ['passOriginal', 'passTemp', 'passFinal', 'passRow'],
@@ -284,6 +287,7 @@ function findDctView(view) {
     return entry.chapter === 'dct' && page.DCT_VIEWS[entry.subIndex] === view;
   });
 }
+const sumIndex = findDctView('sumBasis');
 const oneDIndex = findDctView('oneD');
 const twoPassIndex = findDctView('twopass');
 const dctCoeffIndex = findDctView('coeff');
@@ -340,9 +344,11 @@ test('开篇节点单独成页，只用文字点明两条心理视觉原理', fu
   assert.strictEqual(page.chapterLabel(flowEntries[1]), '01', '开篇之后的第一节仍应编号 01');
 });
 
-test('章节编号稳定：DCT 子页与视图一一对应，编号从 05.1 起', function () {
+test('章节编号稳定：DCT 7 个子页与视图一一对应，独立基函数页已并入 05.3', function () {
   const dctEntries = flowEntries.filter(function (entry) { return entry.chapter === 'dct'; });
+  assert.strictEqual(dctEntries.length, 7, 'DCT 应为 7 页');
   assert.strictEqual(dctEntries.length, page.DCT_VIEWS.length, 'DCT 页数与视图数应一致');
+  assert.ok(page.DCT_VIEWS.indexOf('basisGrid') === -1, '不应再有独立基函数页');
   assert.deepStrictEqual(dctEntries.map(page.chapterLabel),
     page.DCT_VIEWS.map(function (view, index) { return '05.' + (index + 1); }));
   assert.strictEqual(page.chapterLabel(dctEntries[0]), '05.1');
@@ -457,6 +463,20 @@ test('DCT 行列分解视图：三张矩阵 + 当前行宽图，不含图注/读
   goTo(dctCoeffIndex);
   assert.strictEqual(store.stepTitle.textContent, page.flowStep(dctCoeffIndex).title);
   assert.ok(store.stage.innerHTML.indexOf('dctMain') >= 0);
+});
+
+test('DCT 05.3 同页切换 8 个余弦基与加权合成', function () {
+  goTo(sumIndex);
+  assert.ok(store.stage.innerHTML.indexOf('dctSumPage') >= 0, '默认应显示加权合成图');
+  let tabs = store.stage.children.filter(function (node) { return node.getAttribute('data-sumview'); });
+  assert.strictEqual(tabs.length, 2, '应有 basis / weighted 两个页内按钮');
+  assert.strictEqual(tabs[0].getAttribute('data-sumview'), 'basis');
+  tabs[0].fire('click');
+  assert.ok(store.stage.innerHTML.indexOf('dctCosineGrid') >= 0, '切到基函数后应显示 8 个余弦波');
+  assert.strictEqual(store.stage.innerHTML.indexOf('dctSumPage'), -1, '基函数视图不应同时保留加权画布');
+  tabs = store.stage.children.filter(function (node) { return node.getAttribute('data-sumview'); });
+  tabs[1].fire('click');
+  assert.ok(store.stage.innerHTML.indexOf('dctSumPage') >= 0, '切回加权合成后应恢复画布');
 });
 
 test('DCT 一维分解视图：8 个行选择与余弦加权画布', function () {
@@ -585,11 +605,13 @@ test('MATLAB 实测节点：两页图表均由导出的实测数据驱动', func
     'MATLAB 章节点顺序不对');
 });
 
-test('默认 4:2:0 下色度局部对比与读数完整', function () {
+test('默认 4:2:0 下色度局部对比完整且不出现说明文字行', function () {
   goTo(subsampleIndex);
   assert.ok(store.stepParams.innerHTML.indexOf('4:2:0') >= 0);
   assert.ok(store.stage.innerHTML.indexOf('subCropBefore') >= 0, '缺少局部对比画布');
-  assert.ok(store.subCropNote.innerHTML.indexOf('色度最大偏差') >= 0, '缺少局部对比读数');
+  assert.strictEqual(store.stage.innerHTML.indexOf('subCropNote'), -1, '不应出现局部对比说明文字');
+  assert.strictEqual(store.stage.innerHTML.indexOf('subGroupNote'), -1, '不应出现采样组说明文字');
+  assert.strictEqual(store.subCropBefore.style.maxWidth, '280px', '局部对比画布显示宽度应放大到 280px');
 });
 
 test('步骤条可手动切换节点', function () {
