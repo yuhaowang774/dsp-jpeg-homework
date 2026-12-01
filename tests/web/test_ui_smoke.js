@@ -244,14 +244,9 @@ const expectedByStepId = {
   visualLumaCompare: ['hvsOriginal', 'hvsLowChroma', 'hvsLowLuma'],
   visualFreq: ['hvsRegionMap', 'hvsZoomCanvas', 'hvsZoomPlay', 'hvsZoomInfo'],
   freqSolid: ['hvsCropLow', 'hvsCropHigh', 'hvsSolidPhotoLow', 'hvsSolidPhotoHigh'],
-  qfDesign: ['qfWindow'],
-  qfDistortion: ['qfSource', 'qfRecon50', 'qfError50', 'qfRecon20', 'qfError20', 'qfRecon5', 'qfError5'],
-  qfCurve: ['qfChart'],
-  qfVerify: ['matlabQuantChart'],
-  matlabColor: ['matlabColorChart'],
-  matlabRate: ['matlabRateChart'],
-  matlabSparsity: ['matlabSparsityChart'],
-  matlabMatchedRate: ['matlabMatchedChart']
+  qfDistortion: ['qfSource', 'qfRecon50', 'qfRecon5'],
+  qfCurve: ['qfChart', 'matlab-takeaway'],
+  matlabColor: ['matlabColorChart', 'matlab-takeaway']
 };
 
 const expectedByDctView = {
@@ -559,7 +554,7 @@ test('Huffman 页合并展示位流与 T.81 标准表，独立的 Huffman 表节
   assert.ok(html.indexOf('huff-saving') < 0, '收益读数已删除，不应再渲染');
 });
 
-test('MATLAB 实测节点：两页图表均由导出的实测数据驱动', function () {
+test('MATLAB 实测节点：彩色实测图表由导出的实测数据驱动', function () {
   const data = sandbox.window.MATLAB_RESULTS;
   assert.ok(data, '缺少 web/matlab_results.js');
   assert.strictEqual(data.rows.length, 70, '实测组数应为 70（60 自编 + 10 imwrite）');
@@ -586,23 +581,18 @@ test('MATLAB 实测节点：两页图表均由导出的实测数据驱动', func
   const colorIndex = findFlowIndex(function (entry) { return page.STEPS[entry.step].id === 'matlabColor'; });
   goTo(colorIndex);
   assert.ok(store.stage.innerHTML.indexOf('matlab-legend') >= 0, '彩色页缺少图例');
+  assert.ok(store.stage.innerHTML.indexOf('matlab-takeaway') >= 0, '彩色页缺少一句话结论');
   assert.ok(store.matlabColorChart.width > 0, '彩色页画布未绘制');
-  assert.strictEqual(page.chapterLabel(flowEntries[colorIndex]), '10.1');
+  assert.strictEqual(page.chapterLabel(flowEntries[colorIndex]), '10');
 
-  const rateIndex = findFlowIndex(function (entry) { return page.STEPS[entry.step].id === 'matlabRate'; });
-  goTo(rateIndex);
-  assert.ok(store.stage.innerHTML.indexOf('matlab-legend') >= 0, '率失真页缺少图例');
-  assert.ok(store.stage.innerHTML.indexOf('matlab-takeaway') >= 0, '率失真页缺少结论条');
-  assert.ok(store.matlabRateChart.width > 0, '率失真画布未绘制');
-  assert.strictEqual(page.chapterLabel(flowEntries[rateIndex]), '10.2');
-
-  /* 章内顺序：30 组彩色参考表在前，70 组彩色实测在后 */
+  /* 10 章只保留一页；09 章只保留两档放大与一张结论图 */
   const chapterOrder = flowEntries
-    .filter(function (entry) { return entry.chapter === 'matlab'; })
+    .filter(function (entry) { return entry.chapter === 'matlab' || entry.chapter === 'quantError'; })
     .map(function (entry) { return page.STEPS[entry.step].id; })
     .join(',');
-  assert.strictEqual(chapterOrder, 'matlabColor,matlabRate',
-    'MATLAB 章节点顺序不对');
+  assert.strictEqual(chapterOrder, 'qfDistortion,qfCurve,matlabColor',
+    '实验章节点顺序不对');
+  assert.strictEqual(flowEntries.length, 27, '精简后应为 27 个节点');
 });
 
 test('默认 4:2:0 下色度局部对比完整且不出现说明文字行', function () {

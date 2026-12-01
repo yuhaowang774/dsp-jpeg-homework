@@ -139,6 +139,8 @@
     qfReturn: null,
     /* 11 章量化失真实验的实测结果：按需算一次后缓存，切页不重算 */
     qfDistortion: null,
+    /* 09.1 用整幅原图做对照，只算 QF 50 / 5 两档，缓存独立 */
+    qfFullDistortion: null,
     /* 上一次真正参与编码的 QF：拖动拉杆后编码结果可能落后于 state.Q，
        切页前用它判断要不要先补一次重编码 */
     encodedQuality: null,
@@ -1074,13 +1076,13 @@
       lead: '同一个 8×8 块，F 一个数都不改，只把质量因子 QF 从 100 拖到 1：步长变大 → 商变小 → 归零的格越来越多。',
       principle: '<p><b>一条四格流水线。</b>原始系数 F 除以这一格的量化步长 q，得到商 F/q，再四舍五入成整数 Fq。商落在 ±0.5 之内就归 0，这一格整格被丢掉。</p>' +
         '<p><b>量化表按人眼设计。</b>低频步长小、高频步长大，所以高频的 F/q 更容易落进 ±0.5 被清零——这条与第 02 章「人眼对高频不敏感」对上了。</p>' +
-        '<p><b>QF 不改 F，只缩放量化表。</b>scale(QF) 在 QF &lt; 50 段取 ⌊5000/QF⌋（双曲，越往小越陡），QF ≥ 50 段取 200−2QF（线性），所以 <b>QF = 50 是斜率换挡点</b>。同一格：q 变大 → 半个步长 q/2 变大 → 更多系数掉进 |F| &lt; q/2 的置零区。右侧拉杆与曲线就是把这条因果链一路走给观众看。</p>',
+        '<p><b>QF 不改 F，只缩放量化表。</b>QF 越小，q 越大，落在 ±q/2 里的系数就越多、被置零的格子也越多。右边拉杆和读数就是让你直接数出这个变化。</p>',
       formula: 'Fq(u,v) = round( F(u,v) / q(u,v) )\n' +
         'round(x)：x ≥ 0 时 ⌊x+0.5⌋，x < 0 时 ⌈x−0.5⌉\n' +
         '置零条件：|F ÷ q| < 0.5  ⇔  |F(u,v)| < q(u,v)/2\n' +
         'q(u,v) = clamp( round( Qbase(u,v) × scale(QF) / 100 ), 1, 255 )\n' +
         'QF<50  scale=⌊5000/QF⌋；QF≥50  scale=200−2QF',
-      tips: ['拖动右侧拉杆或点三个参考档，四宫格与置零数会跟着重算', 'q 变大 → 半个步长 q/2 变大 → 更多格落进置零区', '曲线在 QF = 50 处换挡：左侧双曲、右侧线性', 'QF=100 也不保证逐像素无损，取整误差始终存在'],
+      tips: ['拖动右侧拉杆或点三个参考档，四宫格与置零数会跟着重算', 'QF 越小，置零格越多', '高频格子的步长更大，先被清零', 'QF=100 也不保证逐像素无损，取整误差始终存在'],
       params: function () {
         const view = quantView();
         return [
@@ -1221,7 +1223,7 @@
       id: 'dequant', short: '反量化', tag: '解码 02',
       title: '反量化',
       lead: '解码端把量化系数乘回量化步长，得到带误差的 DCT 系数。',
-      principle: '<p>反量化只能恢复量化区间的中心值，无法恢复被丢弃的高频细节。量化步长越大，系数误差越大，块效应和振铃越明显。</p>',
+      principle: '<p><b>结论：</b>量化时丢掉的数，反量化找不回来。步长越大，误差越大，上一页看到的方块和边缘糊就越明显。</p>',
       formula: 'F′(u,v) = Fq(u,v) × Q(u,v)\n系数误差 e = F′ − F',
       tips: ['反量化不是逆运算，信息已丢失', '高频误差通常更大', 'QF 越小、步长越大，误差也越大'],
       params: function () {
@@ -1279,8 +1281,8 @@
       id: 'visualLuma', short: '亮度颜色', tag: '原理 01',
       title: '人眼先看亮度，再看颜色',
       lead: '接着开篇的第 ① 条往下看：同样 ±5% 的幅度，一张只动亮度、一张只动饱和度——哪张更容易被看出来？',
-      principle: '<p>两张图都是你的照片：一张只动<b>亮度</b>，颜色还在；一张只动<b>饱和度</b>，明暗还在，区别只在“动了哪个通道”。</p>' +
-        '<p>视网膜上<b>视杆细胞</b>管明暗约 1.25 亿个，<b>视锥细胞</b>管颜色只有约 600 万个——这正是开篇第 ① 条说的“亮度敏感、颜色迟钝”。两张图同步按 <b>±5%</b> 跳动：亮度那张一眼就闪，饱和度那张几乎看不出来。这就是 JPEG 把 RGB 换成 <b>Y + Cb/Cr</b>、并只对色度下采样的理由。</p>',
+      principle: '<p>两张图都是你的照片：一张只动<b>亮度</b>，颜色还在；一张只动<b>饱和度</b>，明暗还在，幅度都是 <b>±5%</b>。</p>' +
+        '<p><b>结论一眼就能看出来：</b>亮度那张一闪一闪很明显，饱和度那张几乎没变化。人眼对明暗比对颜色敏感得多，所以 JPEG 把 RGB 换成 <b>Y + Cb/Cr</b>，并且只对色度下采样。</p>',
       formula: 'Y  = 0.299R + 0.587G + 0.114B\nCb = 128 − 0.168736R − 0.331264G + 0.5B\nCr = 128 + 0.5R − 0.418688G − 0.081312B',
       tips: ['两张图同步跳动，幅度完全一样', '亮度那张：一亮一暗非常明显', '饱和度那张：同样的 5% 几乎看不出来'],
       params: function () {
@@ -1289,7 +1291,7 @@
           ['Y 均值', mean(planes.y).toFixed(1)],
           ['Cb 均值', mean(planes.cb).toFixed(1)],
           ['Cr 均值', mean(planes.cr).toFixed(1)],
-          ['人眼感光', '视杆 1.25 亿 · 视锥 600 万']
+          ['观察结果', '亮度明显闪 · 颜色几乎不变']
         ];
       },
       tools: function () { return ''; }
@@ -1298,7 +1300,7 @@
       id: 'visualFreq', short: '低与高频', tag: '原理 02',
       title: '人眼对高频不敏感，所以敢删',
       lead: '相邻像素的亮度差就是频率：慢慢起伏是低频，一小块一小块跳变是高频。',
-      principle: '<p>把亮度当高度画成地形图最直观：低频是一整片缓坡，高频是密密麻麻的细锯齿。人眼对细密锯齿本来就不敏感。</p><p>自然图像的能量也集中在低频：8×8 块做 DCT 后，前 10 个低频系数往往就够还原出可辨认的画面，剩下 54 个大多是细纹和噪声。所以 JPEG 敢把大量高频系数置零。</p>',
+      principle: '<p>把亮度当高度画成地形图最直观：低频是一整片缓坡，高频是密密麻麻的细锯齿。缓坡决定你看得出“这是什么”，细锯齿只决定“有多细”。</p><p><b>结论：</b>人眼对细锯齿不敏感，所以 JPEG 敢在量化时把大量高频系数置零；画面还认得出来，文件却小很多。</p>',
       formula: '低频：变化慢、成片、能量大 → 人眼敏感，保留\n高频：变化快、细密、能量小 → 人眼迟钝，可删',
       tips: ['低频决定“是什么”，高频决定“有多细”', '细密条纹对比度低时，人眼几乎分辨不出', '三维视图可拖动旋转，从侧面看起伏'],
       params: function () {
@@ -1316,10 +1318,10 @@
       id: 'opening', short: '开篇', tag: '总纲',
       title: 'JPEG 压缩：只省人眼看不清的那部分',
       lead: '整门课只讲两条心理视觉原理：人眼对亮度比颜色敏感，对低频轮廓比高频细节敏感。JPEG 的每一步，都是在把这两处“看不清”换成省下来的体积。',
-      principle: '<p><b>JPEG 是有损压缩，但它只敢丢人眼分辨不出的东西。</b>下面两条心理视觉原理，就是后面所有步骤的依据。</p>' +
-        '<p>① <b>亮度 / 颜色感知</b>：视网膜上管明暗的视杆细胞约 1.25 亿个，管颜色的视锥细胞只有约 600 万个。所以先把 RGB 换成 <b>Y + Cb/Cr</b>：亮度照原样留着，色度还能再下采样——文件小一截，肉眼几乎不觉得。</p>' +
-        '<p>② <b>低 / 高频信号感知</b>：人靠低频轮廓认出“这是什么”，高频只决定“有多细”。所以 DCT 之后把 8×8 块的高频系数大量取整成 0——细纹与噪声被丢掉，轮廓与明暗还在。</p>' +
-        '<p><b>两条合起来就是取舍：</b>亮度全留、颜色少留、低频多留、高频少留。接下来两节分别用 ±5% 的通道对比、以及整幅图缩小再放大来验证它们。</p>',
+      principle: '<p><b>JPEG 是有损压缩，但它只丢人眼不太看得出来的东西。</b></p>' +
+        '<p>① <b>亮度比颜色重要</b>：明暗一变就很扎眼，颜色变一点很难察觉。所以把 RGB 换成 <b>Y + Cb/Cr</b>，亮度留住、颜色少采，文件立刻变小。</p>' +
+        '<p>② <b>轮廓比细节重要</b>：低频决定“是什么”，高频只决定“有多细”。DCT 之后把高频系数大量取整成 0，画面还是认得出来。</p>' +
+        '<p><b>一句话：</b>亮度全留、颜色少留、低频多留、高频少留。下面两页用你自己的照片验证这两条。</p>',
       formula: '① 亮度 / 颜色感知 → RGB 换成 Y + Cb/Cr，色度可下采样\n② 低 / 高频信号感知 → DCT 后高频系数可大量置零\nJPEG 有损，但丢掉的是人眼本来就分不出的部分',
       tips: ['先记住这两条，后面每一步都能挂上其中一条', '左卡：颜色全部扔掉，仍认得出是山', '右卡：高频细节全部抹掉，轮廓与明暗还在'],
       params: function () {
@@ -1335,20 +1337,17 @@
           '<button data-action="goto" data-target="freq">跳到 02 低 / 高频</button>';
       }
     },
-    /* 10 章：MATLAB 批量实测结果。四页只做绘图，不重算实验：
-       页 1 读 web/color_reference.js（run_color_experiment.m 生成的自编频率加权 30 组），
-       页 2–4 读 web/matlab_results.js（tools/export_matlab_results.py 从 results/*.csv 导出的 70 组），
-       数值都能和 results/ 里的 CSV、纪要逐行对照。 */
+    /* 10 章：MATLAB 批量实测只留一页，读 web/color_reference.js
+       （run_color_experiment.m 生成的自编频率加权 30 组），页面只画图不重算。 */
     {
       id: 'matlabColor', short: '彩色实测', tag: '实测 01',
-      title: 'MATLAB 实测：风景照片的彩色率失真',
-      lead: '同一张 1024×1024 的风景照片，在 QF = 5…100 与 4:4:4 / 4:2:2 / 4:2:0 三种采样下各压一遍，共 30 组实测：体积与画质怎么换。',
-      principle: '<p><b>为什么先看这一页。</b>网页的默认示例就是这张照片（同一份像素，由无损 PNG 导出），所以这里的每个点都能和页面上的编码结果对上：网页复算的熵位数、零系数占比、PSNR 与 MATLAB 完全相同，<code>tests/web/test_color_reference.js</code> 逐位断言过。</p>' +
-        '<p><b>左图怎么读。</b>一条线是同一采样格式下 10 个 QF 的实测点，横轴是完整文件码率，纵轴是 PSNR。低码率端三条线几乎挤在一起——此时误差主要来自量化，色度降不降采样只差零点几 dB。</p>' +
-        '<p><b>右图是色度降采样的价码。</b>纵轴是同 QF 下 4:2:2 / 4:2:0 的文件体积占 4:4:4 的百分比。<b>它不是一条水平线</b>：两端约 55–70%、中段约 71%，所以「4:2:0 省 30% 体积」只在特定 QF 成立，别当成常数。</p>' +
-        '<p><b>高码率端的反转。</b>QF = 100 时 4:4:4 已接近无损，4:2:0 仍差十几 dB：这时主要误差不再是量化，而是被砍掉的色度细节。三种采样的亮度 PSNR 完全相同，差距全在 Cb/Cr。</p>',
-      formula: 'bpp = 完整文件字节 × 8 / (1024 × 1024)\n体积占比 = 子采样文件字节 / 同 QF 的 4:4:4 文件字节\n亮度 PSNR 三种采样相同 → 差异只在色度通道',
-      tips: ['左图三条线低码率端几乎重合，高码率端才拉开', '右图不是 70% 一条水平线，占比随 QF 变化', 'QF = 100 时 4:2:0 比 4:4:4 低十几 dB', '亮度 PSNR 三者相同，差别全在色度'],
+      title: 'MATLAB 实测：颜色少采一点，文件小一截',
+      lead: '同一张 1024×1024 风景照片，QF 从 5 到 100，三种色度采样各压一遍，共 30 组。两张图只回答两个问题：文件多大，画质多好。',
+      principle: '<p><b>左图看“花多少体积，换多少画质”。</b>一条线是一种采样：横轴是文件码率 bpp，纵轴是 PSNR（越高越清楚）。三条线都从左下往右上——QF 越高，文件越大，画质越好。</p>' +
+        '<p><b>右图看“同样 QF，哪种采样更省”。</b>纵轴是相对 4:4:4 的文件体积。两条线都在 100% 下面：4:2:2 和 4:2:0 都省体积，4:2:0 省得最多。</p>' +
+        '<p><b>结论。</b>画质几乎不变时，少采颜色就能把文件明显变小；只有 QF = 100 时，4:2:0 的画质才被砍掉的色度细节拖下来。</p>',
+      formula: 'bpp = 完整文件字节 × 8 / (1024 × 1024)\n体积占比 = 子采样文件字节 / 同 QF 的 4:4:4 文件字节\nPSNR 越高越清楚',
+      tips: ['左图：线越往右上，文件越大、画质越好', '右图：线越低越省体积，4:2:0 最省', 'QF 50 时 4:2:0 的体积约小三成，PSNR 只低约 1 dB', 'QF = 100 时 4:2:0 明显落后，因为颜色细节被砍掉'],
       params: function () {
         const data = colorReferenceData();
         return [
@@ -1359,37 +1358,19 @@
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="matlab:1">下一节：70 组彩色率失真</button>';
+        return '<button data-action="goto" data-target="qfDistortion">回到 09 量化失真实验</button>';
       }
     },
-    {
-      id: 'matlabRate', short: '彩色率失真', tag: '实测 02',
-      title: 'MATLAB 实测：70 组彩色率失真曲线',
-      lead: '同一张 1024×1024 风景照片 × 4:4:4 / 4:2:2 / 4:2:0 × 10 个 QF：自编频率加权 30 组、自编等步长 30 组，再加 imwrite 基线 10 组。',
-      principle: '<p><b>数据从哪来。</b><code>run_project.m</code> 在 QF = 5…100 上跑三种量化策略，结果写进 <code>results/measurements.csv</code>，本页图表直接由这张表重绘（与 <code>results/figures/02_rate_distortion.png</code> 同一份数据，没有平滑或拟合）。</p>' +
-        '<p><b>为什么分成三块面板。</b>三种采样的样本数不同（3N / 2N / 1.5N），把 4:2:0 的点混进 4:4:4 的坐标系会把「采样收益」算成「量化表收益」。同一条线只连同一采样、同一方法的 10 个实测点。</p>' +
-        '<p><b>imwrite 只有一条。</b>MATLAB <code>imwrite</code> 不暴露采样因子，本轮从生成的 SOF0 段解析出它实际用 4:2:0，所以它只出现在 4:2:0 面板里，不伪造另外两条。<b>等步长表在 QF ≤ 10</b> 被 255 上限截断，这两档是同一个点，所以两条线在低码率端起点重合。</p>',
-      formula: 'bpp = 完整文件字节 × 8 / (1024 × 1024)\n压缩比 = 原始RGB字节 / 完整文件字节\nPSNR = 10 · log10( 255² / MSE )\n连线仅辅助阅读，实测点之间未插值',
-      tips: ['横轴比的是完整文件字节，不是零系数比例', '三种采样分开画：采样率不同不能混进同一坐标系', '同一个 QF 下三种策略的字节数不同，别把同 QF 当同码率', 'imwrite 只实测了 4:2:0，另两块面板没有它的线'],
-      params: function () {
-        const data = matlabData();
-        return [
-          ['实测组数', data ? data.rows.length + ' 组（60 自编 + 10 imwrite）' : '未找到数据'],
-          ['输入 / QF', '1024×1024 风景照片 / 10 档'],
-          ['采样 / 方法', '3 种 / 3 种（imwrite 仅 4:2:0）'],
-          ['实验环境', data && data.environment ? data.environment : 'MATLAB R2024b']
-        ];
-      },
-      tools: function () {
-        return '<button data-action="goto" data-target="matlab:0">上一节：彩色实测</button>' +
-          '<button class="primary" data-action="goto" data-target="qfDesign">回 09.1 量化失真实验</button>';
-      }
-    },
+    /* 17：原 10.2「70 组彩色率失真」已下线。STEPS 用下标被 FLOW_CHAPTERS 引用，
+       这里保留占位，删掉会让后面的 18/19/20/21 全部错位。 */
+    { id: 'matlabRate', short: '彩色率失真（已下线）', tag: '实测 02', title: '已下线',
+      lead: '', principle: '', formula: '', tips: [],
+      params: function () { return []; }, tools: function () { return ''; } },
     {
       id: 'yccPlanes', short: '三分量', tag: '输入 01',
       title: 'RGB → YCbCr：整幅图的三张分量图',
       lead: '把整幅原图逐像素代入转换公式，一次得到三张同尺寸的分量图：一张 Y 亮度、两张色差 Cb 与 Cr。',
-      principle: '<p><b>为什么不直接压 RGB。</b>RGB 三个通道里都混着亮度，人眼对亮度最敏感、对颜色的分辨率却不敏感。换成「亮度 Y + 色差 Cb/Cr」之后，亮度可以全保留、色差稍后降采样，画质几乎不变而数据量明显减少——JPEG 的压缩率有一半来自这一步。</p>' +
+      principle: '<p><b>为什么不直接压 RGB。</b>RGB 三个通道里都混着亮度，人眼对亮度最敏感、对颜色却不敏感。换成「亮度 Y + 色差 Cb/Cr」之后，亮度可以全保留、色差稍后降采样，画质几乎不变而数据量明显减少。</p>' +
         '<p><b>三张图同尺寸、同像素数。</b>Y 就是灰度图（0 全黑、255 全白）；Cb、Cr 是以 128 为中性的色差，值越小越偏黄/偏青、越大越偏蓝/偏红。三张图各 8 bit，样本总数与 RGB 相同，所以这一步<b>无损</b>，只是换了一种表示。</p>' +
         '<p><b>为什么 Cb/Cr 是「灰底 + 彩色斑块」。</b>色差以 128 为中性，本页把 128 画成中性灰，偏离 128 越多越向该分量自己的强调色靠拢（Cb 橄榄绿、Cr 粉红）。所以灰 = 这里几乎是黑白，彩色斑块 = 这里有明显的色差；颜色只表示偏离幅度，不是画面真实颜色。</p>',
       formula: 'Y  =  0.299R + 0.587G + 0.114B\nCb = 128 − 0.168736R − 0.331264G + 0.500B\nCr = 128 + 0.500R − 0.418688G − 0.081312B\n\n逆变换：\nR = Y + 1.402(Cr − 128)\nG = Y − 0.344136(Cb − 128) − 0.714136(Cr − 128)\nB = Y + 1.772(Cb − 128)',
@@ -1420,7 +1401,7 @@
       lead: '把亮度当高度立起来：同一把尺子（z 轴 0–255）下，平缓区是一整片缓坡，细密区是密锯齿。',
       principle: '<p><b>同一把尺子。</b>两幅三维高度场的 z 轴都取 0–255，所以可以直接比较起伏，而不是各画各的刻度。</p>' +
         '<p><b>低频是缓坡。</b>相邻像素亮度差小，立起来是大片平缓的山丘，人眼跟得上这种变化。高频是密锯齿：相邻像素差大，立起来满是尖刺，人眼本来就看不清这些细节。</p>' +
-        '<p><b>所以 JPEG 敢删高频。</b>DCT 后高频系数幅值小，量化时先被置零；重建后只剩缓坡轮廓，画面还是认得出来。</p>',
+        '<p><b>结论：</b>锯齿区的系数小，量化时先被置零；重建后轮廓还在，画面依然认得出来。</p>',
       formula: '高度场：z = Y(x, y)，z ∈ [0, 255]\n相邻像素差小 → 低频缓坡（保留）\n相邻像素差大 → 高频密锯齿（可删）\n两块使用同一 z 轴量程，便于直接比较',
       tips: ['两幅图共用 z 轴 0–255，起伏可以直接比', '蓝框区域相邻像素差小，是缓坡', '橙框区域相邻像素差大，是密锯齿', '按住任意一幅拖动，两个三维视角一起转'],
       params: function () {
@@ -1434,155 +1415,72 @@
       },
       tools: function () { return '<button data-action="goto" data-target="freq:0">上一页：低频与高频</button>'; }
     },
-    /* 09 章量化失真实验共四页：实验设计 → 三档放大 → 四条曲线 → MATLAB 交叉验证。
-       它排在所有实验的最前面，因为“步长 → 误差 → 可见失真”是后面所有数据的主线。 */
+    /* 09 章量化失真实验共两页：先用两档放大肉眼找“坏”，再用一张图把它量出来。 */
+    /* 09.1 两档放大：整幅原图与 QF 50 / 5 的重建并排，不再画误差图 */
     {
-      id: 'qfDesign', short: '实验设计', tag: '实验 01',
-      title: '实验设计：一块窗口、12 档步长、四个指标',
-      lead: '结论要站得住，先得能复现：测试窗固定、量化表固定、DCT 固定，唯一变化的只有质量因子 QF。',
-      principle: '<p><b>单变量。</b>测试窗、色度、熵编码都不参与，只把 QF 从 95 一档档降到 5。这样四条指标的差异只能归因于步长，不会被换图或换采样混淆。</p>' +
-        '<p><b>为什么用 192×192 的一块。</b>24×24 共 576 个 8×8 块，块边界足够多（块效应有统计量）、内容同时包含平滑天空与山脊细节（振铃有诱发源），又不是整幅图那样慢。</p>' +
-        '<p><b>四个指标分工。</b>系数 RMS 误差看系数域丢了多少，PSNR 看像素域总账，块效应台阶与振铃过冲各抓一种“看得见”的失真——后者才是答辩时能指着图讲的部分。</p>',
-      formula: '固定：测试窗 192×192（Y）、T.81 亮度表、DCT/IDCT\n' +
-        '唯一变量：QF ∈ {5, 8, 12, 16, 20, 25, 32, 40, 50, 65, 80, 95}\n' +
-        '每档：逐块 DCT → round(F/q) → 反量化 → IDCT\n' +
-        '产出：4 条指标 × 12 档 = 48 个实测点',
+      id: 'qfDistortion', short: '两档放大', tag: '实验 01',
+      title: '两档放大：QF 50 和 QF 5 差在哪',
+      lead: '三张彩色整图并排，只改 QF：先看清楚量化到底把画面改成了什么样。',
+      principle: '<p><b>看天空。</b>QF 50 的天空干干净净；QF 5 的天空出现成片方格，这就是<b>块效应</b>。</p>' +
+        '<p><b>看山脊和树枝。</b>QF 5 的强边缘外侧多出一圈灰白偏差，就是<b>边缘糊</b>。</p>' +
+        '<p><b>结论。</b>量化越粗，画面越容易看出方块和边缘发糊。下一页用一张图把这件事量出来。</p>',
+      formula: '对比对象：整幅 1024×1024 彩色风景图\n只改 QF：50 / 5；其余编码环节全部锁定\n方块 = 块效应；边缘发白 = 边缘细节偏差',
       tips: [
-        '单变量：除 QF 外所有条件锁定，结论才能归因',
-        '窗口起点对齐 8 像素，块边界与像素网格严格重合',
-        '同一批重建块上算完四个指标，不重新编码',
-        '右侧「当前参数」给的是窗口与档位，不是结论'
+        '先看天空：有没有一块一块的方格',
+        '再看山脊：边缘外面有没有发白、发灰',
+        'QF 5 比 QF 50 明显更糊',
+        '定量曲线在下一节'
       ],
       params: function () {
-        const data = qfDistortionData();
-        const low = data.rows[0];
-        const high = data.rows[data.rows.length - 1];
+        const data = qfFullDistortionData();
         return [
-          ['测试窗', data.size + '×' + data.size + '（风景 Y 通道）'],
-          ['QF 档位', data.rows.length + ' 档：' + low.quality + ' – ' + high.quality],
-          ['分析块数', (data.size / 8) * (data.size / 8) + ' 块（8×8）'],
-          ['实测点', data.rows.length * 4 + ' 个（4 指标 × ' + data.rows.length + ' 档）']
+          ['画面对比', '彩色原图 / QF 50 / QF 5（整幅 1024×1024）'],
+          ['PSNR', data.rows.map(function (row) { return row.psnr.toFixed(1) + ' dB'; }).join(' / ')],
+          ['系数 RMS 误差', data.rows.map(function (row) { return row.coefRms.toFixed(2); }).join(' / ')],
+          ['最大误差', data.rows.map(function (row) { return row.maxError.toFixed(0); }).join(' / ') + ' 级']
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="qfDistortion">下一节：三档放大对照</button>' +
-          '<button data-action="goto" data-target="quant">回看量化</button>';
+        return '<button class="primary" data-action="goto" data-target="qfCurve">下一节：一张图看量化失真</button>' +
+          '<button data-action="goto" data-target="decode:2">上一节：IDCT</button>';
       }
     },
-    /* 09.2 三档放大：原图与 QF 50 / 20 / 5 的重建，下面一排是同增益误差图 */
+    /* 09.2 一张图看懂量化失真：左图量画质，右图量肉眼看到的坏 */
     {
-      id: 'qfDistortion', short: '三档放大', tag: '实验 02',
-      title: '三档放大：QF 50 / 20 / 5 到底差在哪',
-      lead: '把同一块窗口的重建放大并排，再用同一把尺子（同一个误差增益）把“差多少”画成图，块效应与振铃就藏不住了。',
-      principle: '<p><b>上排看形状，下排看差值。</b>上排是重建图：QF 50 基本干净，QF 20 开始出现方块轮廓，QF 5 天空成片块状、山脊糊开。下排是 |重建 − 原图| 乘同一增益，‘差在哪’比‘差多少’更直观。</p>' +
-        '<p><b>同一色标的意义。</b>四格共用按 QF 20 定的增益：细的那档几乎全黑，粗的那档接近满亮——如果各自拉满量程，四格看起来会一样亮，反而骗人。</p>' +
-        '<p><b>两类失真各有位置。</b>平滑天空里成片的方块轮廓是块效应；山脊、树枝等强边缘外侧的灰白波纹是振铃。两者都由同一步量化产生，但观感完全不同。</p>',
-      formula: '误差图 = |重建 − 原图| × 5.1（按 QF 20 的最大误差定标）\n' +
-        '块效应：块边界被抬起，平滑区出现 8×8 网格\n' +
-        '振铃：强边缘两侧荡出波纹，在平坦背景上最明显',
+      id: 'qfCurve', short: '量化失真', tag: '实验 02',
+      title: '一张图看懂：QF 越小，画质越差、方块越多',
+      lead: '同一块测试窗只改 QF，量 12 档：左边量“画质”，右边量“肉眼能看到的坏”。',
+      principle: '<p><b>左图看画质。</b>纵轴是 PSNR，越高越清楚。线往右下走，说明 QF 越小画质越差。</p>' +
+        '<p><b>右图看看得见的坏。</b>两条线共用同一把尺子（灰度级）：一条数平滑区冒出的方块，一条数边缘外侧的灰白偏差。线往左下走，说明 QF 越小，方块和边缘糊都越多。</p>' +
+        '<p><b>结论。</b>量化越粗，画质越差，方块和边缘糊越明显——正好对应上一页肉眼看到的变化。</p>',
+      formula: 'PSNR = 10·log10(255² / MSE)，越高越好\n方块 / 边缘糊：灰度级，越低越好\n只改 QF；图像、测试窗、编码环节全部锁定',
       tips: [
-        '上排看“形状坏了没”，下排看“坏在哪”',
-        '四格同一增益，只有 QF 5 那格接近满亮',
-        '先看天空找块效应，再看山脊找振铃',
-        '三档数值见右侧参数，完整 12 档在下下节'
+        '左线越低：画质越差',
+        '右边两条线越高：方块、边缘糊越明显',
+        '横轴都按 QF 从小到大读，越靠左越差',
+        '图上标出了 QF 50 与 QF 5 的读数'
       ],
       params: function () {
         const data = qfDistortionData();
-        const shown = QF_EXP_SHOW.map(function (level) {
-          return data.rows.filter(function (row) { return row.quality === level; })[0];
-        });
-        const middle = shown[1] || data.rows[0];
+        const rows = data.rows;
+        const at50 = rows.filter(function (row) { return row.quality === 50; })[0] || rows[0];
+        const at5 = rows[0];
         return [
-          ['对比档位', shown.map(function (row) { return 'QF ' + row.quality; }).join(' / ')],
-          ['PSNR', shown.map(function (row) { return row.psnr.toFixed(1) + ' dB'; }).join(' / ')],
-          ['误差增益', '×' + (255 / Math.max(1, middle.maxError)).toFixed(1) + '（按 QF ' + middle.quality + ' 定标）'],
-          ['最大误差', shown.map(function (row) { return row.maxError.toFixed(0); }).join(' / ') + ' 级']
+          ['档位', rows.length + ' 档（QF 5–' + rows[rows.length - 1].quality + '）'],
+          ['QF 50', 'PSNR ' + at50.psnr.toFixed(1) + ' dB · 方块 ' + at50.blockiness.toFixed(1) + ' 级 · 边缘糊 ' + at50.ringing.toFixed(1) + ' 级'],
+          ['QF 5', 'PSNR ' + at5.psnr.toFixed(1) + ' dB · 方块 ' + at5.blockiness.toFixed(1) + ' 级 · 边缘糊 ' + at5.ringing.toFixed(1) + ' 级'],
+          ['对照', 'QF 5 更糊、方块更多']
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="qfCurve">下一节：四条指标曲线</button>' +
-          '<button data-action="goto" data-target="qfDesign">上一节：实验设计</button>';
-      }
-    },
-    /* 09.3 四条指标曲线：同一批 12 档数据的整体走势 */
-    {
-      id: 'qfCurve', short: '指标曲线', tag: '实验 03',
-      title: '四条曲线：步长一变，四个指标一起走',
-      lead: '把 12 档的四个指标画在同一页上：PSNR、系数 RMS 误差、块效应台阶、振铃过冲，各自一条线、各自一根纵轴。',
-      principle: '<p><b>为什么分四块画。</b>四个量纲完全不同（dB、系数、灰度级），画进一张图会互相压扁。四块并排、横轴共用 QF，趋势对比反而更清楚。</p>' +
-        '<p><b>看斜率不看单点。</b>系数误差与 PSNR 是严格单调的；块效应与振铃在个别相邻档会有几个百分点的起伏（量化相位造成的采样噪声），但整体方向没有例外。</p>' +
-        '<p><b>结论。</b>步长是唯一入口：q 变大 → 四舍五入误差上限 q/2 变大 → 系数误差变大 → 反变换后块边界对不齐、强边缘波纹压不住。</p>',
-      formula: '系数 RMS 误差 = sqrt( mean( (Fq·q − F)² ) )\n' +
-        'PSNR = 10·log10( 255² / MSE )\n' +
-        '块效应台阶 = 原图平坦处（|Δ| ≤ 3）8 倍数边界上的平均 |Δ重建|\n' +
-        '振铃过冲 = 3×3 平坦且 5×5 有强边处，平均 |重建 − 原图|',
-      tips: [
-        '四块面板横轴共用 QF，纵轴各自独立',
-        'PSNR 与系数误差严格单调；块效应 / 振铃有小幅起伏，看趋势',
-        '块效应台阶接近 0 = 原图平坦处没有被抬起',
-        '振铃过冲只统计贴着强边缘的平坦像素'
-      ],
-      params: function () {
-        const data = qfDistortionData();
-        const low = data.rows[0];
-        const high = data.rows[data.rows.length - 1];
-        return [
-          ['档位', data.rows.length + ' 档（QF ' + low.quality + '–' + high.quality + '）'],
-          ['系数 RMS 误差', high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) + '（×' + (low.coefRms / Math.max(1e-6, high.coefRms)).toFixed(1) + '）'],
-          ['块效应台阶', high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级'],
-          ['振铃过冲', high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) + ' 级']
-        ];
-      },
-      tools: function () {
-        return '<button class="primary" data-action="goto" data-target="qfVerify">下一节：MATLAB 交叉验证</button>' +
+        return '<button class="primary" data-action="goto" data-target="matlab:0">下一章：MATLAB 彩色实测</button>' +
           '<button data-action="qfdist">重算实验</button>';
       }
     },
-    /* 09.4 MATLAB 交叉验证：同一实验的离线实现，四条曲线与浏览器逐点相减 */
-    {
-      id: 'qfVerify', short: '交叉验证', tag: '实验 04',
-      title: '交叉验证：MATLAB 独立算一遍，数值应一致',
-      lead: '同一块测试窗、同一张量化表、同样的 DCT 累加次序，在 MATLAB 里离线再算一遍 12 档，与浏览器现场的四个指标逐点相减。',
-      principle: '<p><b>两套实现，一套口径。</b>MATLAB 侧用 <code>quant_distortion_experiment.m</code>（<code>jpeg_dct_web</code> / <code>jpeg_idct_web</code>），浏览器侧用 <code>web/jpeg_codec.js</code>；窗口位置、量化表映射、四舍五入规则都对齐。</p>' +
-        '<p><b>为什么要交叉验证。</b>网页上的数是现场算的，容易被怀疑“为了好看调的”。离线实测给出同一组数，结论才站得住；反过来说，任何一侧改了算法，这里会立刻出现偏差。</p>' +
-        '<p><b>口径提醒。</b>这一节与前面三节只看同一块窗口的量化误差，不涉及文件体积，所以不出现压缩比。</p>',
-      formula: '偏差 = max |MATLAB指标 − 浏览器指标|（12 档 × 4 指标）\n' +
-        '当前实现下偏差 = 0.0000（导出保留 4 位小数）',
-      tips: [
-        'MATLAB 数据在 results/quant_distortion.csv，图在 figures/06',
-        '偏差是两套实现现算后相减，不写死',
-        '任一侧改算法，这里会先出问题',
-        '本页不含压缩比，压缩比见 10 章'
-      ],
-      params: function () {
-        const data = matlabData();
-        const quant = data && data.quantDistortion;
-        if (!quant || !quant.rows || !quant.rows.length) {
-          return [['数据', '未生成：请先运行 run_project'], ['导出', 'python tools/export_matlab_results.py']];
-        }
-        const low = quant.rows[0];
-        const high = quant.rows[quant.rows.length - 1];
-        const browser = qfDistortionData();
-        let maxDelta = 0;
-        quant.rows.forEach(function (row) {
-          const match = browser.rows.filter(function (item) { return item.quality === row.quality; })[0];
-          if (!match) return;
-          ['coefRms', 'psnr', 'blockiness', 'ringing'].forEach(function (field) {
-            maxDelta = Math.max(maxDelta, Math.abs(row[field] - match[field]));
-          });
-        });
-        return [
-          ['MATLAB 档位', quant.rows.length + ' 档（QF ' + low.quality + '–' + high.quality + '）'],
-          ['MATLAB 系数 RMS', high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2)],
-          ['MATLAB 块效应', high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级'],
-          ['与浏览器偏差', maxDelta.toFixed(4)]
-        ];
-      },
-      tools: function () {
-        return '<button class="primary" data-action="goto" data-target="matlab:0">下一章：MATLAB 批量实测</button>' +
-          '<button data-action="goto" data-target="qfCurve">上一节：指标曲线</button>';
-      }
-    }
+    /* 22：原 09.3「MATLAB 交叉验证」已下线；保留下标占位 */
+    { id: 'qfVerify', short: '交叉验证（已下线）', tag: '实验 03', title: '已下线',
+      lead: '', principle: '', formula: '', tips: [],
+      params: function () { return []; }, tools: function () { return ''; } }
   ];
 
   const FLOW_OVERRIDES = {
@@ -1591,8 +1489,8 @@
         short: 'DCT·移位',
         title: 'DCT ①：把亮度搬到 0 附近',
         lead: '每个像素减 128，把 0–255 搬到 −128…127，让整块围绕 0 起伏。',
-        principle: '<p><b>为什么要减 128。</b>64 张基图里只有 B(0,0) 是均匀的，其余 63 张平均值为 0。像素若带着 0–255 的正偏置，这 63 张怎么加权也凑不出平均值，只能让 DC 硬扛、其余系数反向补偿、数值虚高。减掉 128 后，DC 专管平均亮度，其余 63 张专管起伏。</p>' +
-          '<p><b>这一步不丢信息</b>，反变换时再加回 128 即可。64 张基图与图像内容无关，换图换块都不变，变的只是权重 F(u,v)。</p>',
+        principle: '<p><b>为什么要减 128。</b>像素值 0–255 全是正的；减掉 128 后整块就在 0 上下起伏。这样 DC 只管平均亮度，其余 63 个系数只管明暗变化。</p>' +
+          '<p><b>结论：</b>这一步只是平移，加回 128 就能完全还原，不丢信息。</p>',
         formula: 'p(x,y) ∈ [0,255]\nf(x,y) = p(x,y) − 128 ∈ [−128,+127]\nDC 负责平均值，其余 63 张负责起伏\n反变换末步：像素 = clamp(round(f + 128))',
         tips: ['减 128 是平移不是压缩，可完全还原', 'DC 管平均亮度，其余 63 张管形状', '负数表示该处比平均亮度更暗'],
         params: function () {
@@ -1744,7 +1642,7 @@
         lead: '这一页看 64 个系数各自代表什么图案、单独一项能贡献多少。',
         principle: '<p><b>基图 = 纵向余弦 × 横向余弦。</b>u 管纵向条纹密度、v 管横向；(0,0) 是一片均匀，(7,7) 是最密的棋盘格。系数是权重而非亮度，负值只表示相位相反。</p>' +
           '<p><b>下方两图：</b>① 基图长什么样；② 乘上系数后对像素的加减，白提亮、黑压暗。</p>' +
-          '<p><b>能量集中在左上。</b>自然图像的系数从左上往右下迅速变小，低频十几项常占九成能量——这正是高频可以被砍掉的前提。</p>',
+          '<p><b>结论：</b>系数越往右下越小，说明细节成分少；量化时先砍这些小系数，画面基本不变。</p>',
         formula: 'F(u,v) = ΣxΣy f(x,y)·B_uv(x,y)\n单项贡献 = F(u,v)·B_uv(x,y)\n反变换：f = ΣuΣv F(u,v)·B_uv\n能量守恒：Σf² = ΣF²（帕塞瓦尔）',
         tips: ['系数是权重：正=同相位，负=反相位', '|F| 越大，这一项对还原越重要', '单项画不出原块，64 项相加才行', '「逐项巡览」按 (u,v) 顺序自动走完 64 项，两图同步换'],
         params: function () {
@@ -1769,7 +1667,7 @@
         title: 'DCT ⑤：二维 = 先逐行、再逐列做两次一维',
         lead: '二维 DCT 没有新数学：先逐行做一维（横向频率），再逐列做一维（纵向频率）。',
         principle: '<p><b>第一遍只动横向：</b>每行做一次一维 DCT，8 行各做一次，得到一张中间矩阵——此时纵向还是像素坐标。</p>' +
-          '<p><b>第二遍动纵向：</b>对中间矩阵的每列再做一次，纵向也变成频率，才得到 F(u,v)，矩阵式 F = T·f·Tᵀ。拆成两次一维是 2×8³ 次乘加，直接按二维算要 64²，计算量只剩 1/4——可分离性正是 JPEG 当年能跑在慢速硬件上的原因。</p>',
+          '<p><b>第二遍动纵向：</b>对中间矩阵的每列再做一次，纵向也变成频率，才得到 F(u,v)。<b>结论：</b>二维 DCT 就是连做两次一维，没有新数学。</p>',
         formula: 'F = T·f·Tᵀ\nT[u][x] = α_u·cos((2x+1)uπ/16)\n第一遍 f·Tᵀ：每行独立 → 横向频率\n第二遍 T·(…)：每列独立 → 纵向频率',
         tips: ['第一遍后纵向仍是像素，不是频率', '先列后行结果相同', '中途那张是“半成品”，不是最终系数'],
         params: function () {
@@ -6058,11 +5956,11 @@
   /* ------------------------------------------------------------------ */
   /* 11 章：量化失真实验                                                  */
   /* 固定测试图 + 固定分析窗，只改 QF，把“步长变大 → 系数误差变大 →     */
-  /* 块效应 / 振铃更明显”量成三条曲线与两排放大图。                      */
+  /* 块效应 / 边缘细节偏差更明显”量成三条曲线与两排放大图。                      */
   /* ------------------------------------------------------------------ */
 
   const QF_EXP_LEVELS = [5, 8, 12, 16, 20, 25, 32, 40, 50, 65, 80, 95];
-  const QF_EXP_SHOW = [50, 20, 5];
+  const QF_EXP_SHOW = [50, 5];
   const QF_EXP_WINDOW = 192;
   /* 三档放大图的上限跟着演示台可用高度走：1080p 放到 400px 让方块看得清，
      1366×768 等矮屏自动收回，免得第二排图掉出屏幕。 */
@@ -6072,7 +5970,7 @@
 
   /* 测试窗固定取风景示例图（DEMO_PHOTOS 第一张）中心一块 192×192，只取 Y：
      内容随机，指标才不会被规则图案的“量化相位”带出锯齿；
-     窗口里既有平滑天空（块效应最刺眼）也有山脊细节（振铃的诱发源）。 */
+     窗口里既有平滑天空（块效应最刺眼）也有山脊细节（边缘细节偏差的诱发源）。 */
   function qfExpPlane() {
     const size = QF_EXP_WINDOW;
     const sample = samples[0];
@@ -6136,8 +6034,8 @@
     };
   }
 
-  /* 振铃指数：自身 3×3 平坦、且 5×5 内存在强边缘的像素上，重建值偏离原图的量。
-     这些像素本该与边缘无关，出现偏差就是边缘两侧荡出去的波纹（过冲/下冲）。
+  /* 边缘细节偏差指数：自身 3×3 平坦、且 5×5 内存在强边缘的像素上，重建值偏离原图的量。
+     这些像素本该与边缘无关，出现偏离就说明边缘细节已被量化改变。
      只取“贴着强边缘的平坦处”，才不会被整体的量化误差稀释。 */
   function qfExpRinging(origin, recon, size) {
     let sum = 0;
@@ -6247,175 +6145,136 @@
     return state.qfDistortion;
   }
 
-  /* 误差图配色：0 = 近黑，越大越亮（暗蓝 → 橙白），配合统一增益读绝对差距 */
-  function qfErrorColor(value, gain) {
-    const t = clamp(value * gain / 255, 0, 1);
-    return [
-      Math.round(12 + 243 * Math.pow(t, 0.72)),
-      Math.round(16 + 132 * Math.pow(t, 2.1)),
-      Math.round(30 + 46 * Math.pow(t, 3.4))
-    ];
-  }
-
-  function drawErrorInto(target, origin, recon, size, gain) {
-    const offscreen = offscreenTarget(size, size);
-    const data = offscreen.imageData;
-    for (let i = 0; i < size * size; i++) {
-      const rgb = qfErrorColor(Math.abs(recon[i] - origin[i]), gain);
-      data.data[i * 4] = rgb[0];
-      data.data[i * 4 + 1] = rgb[1];
-      data.data[i * 4 + 2] = rgb[2];
-      data.data[i * 4 + 3] = 255;
+  /* 09.1 整图彩色对照：只对 Y 通道做量化，Cb/Cr 保持原样后转回 RGB，
+     避免把 09.2/09.3 的 12 档曲线也拖到 1024×1024 上重算。 */
+  function qfFullDistortionData() {
+    if (!state.qfFullDistortion) {
+      const sample = samples[0];
+      const rgb = sampleRGB(sample);
+      const width = sample.width;
+      const height = sample.height;
+      const size = Math.min(width, height);
+      const planes = Codec.rgbToYCbCr(rgb, width, height);
+      state.qfFullDistortion = {
+        size: size,
+        rgb: rgb,
+        rows: QF_EXP_SHOW.map(function (quality) {
+          const row = qfExpLevel(planes.y, size, quality);
+          row.rgb = Codec.ycbcrToRgb(row.recon, planes.cb, planes.cr, width, height);
+          return row;
+        })
+      };
     }
-    offscreen.ctx.putImageData(data, 0, 0);
-    target.ctx.imageSmoothingEnabled = false;
-    target.ctx.drawImage(offscreen.canvas, 0, 0, target.w, target.h);
+    return state.qfFullDistortion;
   }
 
-  /* 四联指标曲线：11 章（浏览器实测）与 10.5（MATLAB 实测）共用同一套画法 */
-  function drawQuantPanels(target, rows, titles) {
-    const context = target.ctx;
-    context.clearRect(0, 0, target.w, target.h);
-    const panels = [
-      { title: titles[0], field: 'psnr', color: '#1d4ed8', yLabel: 'dB' },
-      { title: titles[1], field: 'coefRms', color: '#b45309', yLabel: '系数' },
-      { title: titles[2], field: 'blockiness', color: '#0f766e', yLabel: '级' },
-      { title: titles[3], field: 'ringing', color: '#7c3aed', yLabel: '级' }
-    ];
-    const gap = 16;
-    const width = (target.w - gap * (panels.length - 1)) / panels.length;
-    panels.forEach(function (panel, index) {
-      const values = rows.map(function (row) { return row[panel.field]; });
-      const minimum = Math.min.apply(null, values);
-      const maximum = Math.max.apply(null, values);
-      const span = maximum - minimum;
-      const pad = span > 0 ? span * 0.14 : Math.max(0.5, Math.abs(maximum) * 0.1);
-      const box = { x: index * (width + gap), y: 0, w: width, h: target.h };
-      const scales = drawChartFrame(context, box, {
-        xMin: rows[0].quality, xMax: rows[rows.length - 1].quality,
-        yMin: minimum - pad, yMax: maximum + pad,
-        xTicks: [5, 20, 32, 50, 65, 80, 95],
-        yTicks: niceTicks(minimum - pad, maximum + pad, 4),
-        xLabel: '质量因子 QF',
-        yLabel: panel.yLabel,
-        title: panel.title
-      });
-      drawLineSeries(context, rows.map(function (row) {
-        return [row.quality, row[panel.field]];
-      }), scales, { color: panel.color, marker: 'circle' });
+  /* 09.2 只画两张图：左边量画质（PSNR），右边把两种“看得见的坏”放在同一把尺子上。
+     不再用四条各自独立纵轴的曲线——那样每一条都单调，读者看不出结论。 */
+  function drawQuantStory(target, rows) {
+    const ctx = target.ctx;
+    ctx.clearRect(0, 0, target.w, target.h);
+    const gap = 28;
+    const width = (target.w - gap) / 2;
+    const xTicks = [5, 20, 32, 50, 65, 80, 95];
+    const psnrValues = rows.map(function (row) { return row.psnr; });
+    const psnrMin = Math.floor((Math.min.apply(null, psnrValues) - 1) / 5) * 5;
+    const psnrMax = Math.ceil((Math.max.apply(null, psnrValues) + 1) / 5) * 5;
+    const visualValues = [];
+    rows.forEach(function (row) { visualValues.push(row.blockiness, row.ringing); });
+    const visualMax = Math.ceil(Math.max.apply(null, visualValues) / 2) * 2;
+    const at50 = rows.filter(function (row) { return row.quality === 50; })[0];
+    const at5 = rows[0];
+    const callout = function (scales, row, field, text, align) {
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.font = '600 11px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = align;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(text, scales.x(row.quality) + (align === 'right' ? -6 : 6), scales.y(row[field]) - 6);
+      ctx.restore();
+    };
+
+    const psnrScales = drawChartFrame(ctx, { x: 0, y: 0, w: width, h: target.h }, {
+      xMin: 5, xMax: 95, yMin: psnrMin, yMax: psnrMax,
+      xTicks: xTicks, yTicks: niceTicks(psnrMin, psnrMax, 4),
+      xLabel: '质量因子 QF（越大越清楚）', yLabel: 'PSNR / dB',
+      title: '画质：线越低越差'
     });
+    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.psnr]; }), psnrScales,
+      { color: '#1d4ed8', marker: 'circle' });
+    if (at50) callout(psnrScales, at50, 'psnr', 'QF 50 · ' + at50.psnr.toFixed(1) + ' dB', 'right');
+    if (at5) callout(psnrScales, at5, 'psnr', 'QF 5 · ' + at5.psnr.toFixed(1) + ' dB', 'left');
+
+    const visualScales = drawChartFrame(ctx, { x: width + gap, y: 0, w: width, h: target.h }, {
+      xMin: 5, xMax: 95, yMin: 0, yMax: visualMax,
+      xTicks: xTicks, yTicks: niceTicks(0, visualMax, 4),
+      xLabel: '质量因子 QF（越小越糟）', yLabel: '灰度级',
+      title: '看得见的坏：线越高越明显'
+    });
+    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.blockiness]; }), visualScales,
+      { color: '#0f766e', marker: 'circle' });
+    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.ringing]; }), visualScales,
+      { color: '#7c3aed', marker: 'square' });
+    ctx.save();
+    ctx.font = '11px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#0f766e';
+    ctx.fillText('● 方块（块效应）', visualScales.x(95), 4);
+    ctx.fillStyle = '#7c3aed';
+    ctx.fillText('■ 边缘糊（细节偏差）', visualScales.x(95), 20);
+    ctx.restore();
+    if (at50) callout(visualScales, at50, 'ringing', 'QF 50 · ' + at50.ringing.toFixed(1) + ' 级', 'right');
+    if (at5) callout(visualScales, at5, 'ringing', 'QF 5 · ' + at5.ringing.toFixed(1) + ' 级', 'left');
   }
 
-  const QF_PANEL_TITLES = ['PSNR（分析窗，Y）', '系数 RMS 误差', '块效应台阶（灰度级）', '振铃过冲（灰度级）'];
-
-  /* 09.1 实验设计：把测试窗（含 8×8 网格）与“固定什么、只变什么”摆清楚 */
-  function drawQfDesignWindow(data) {
-    const size = data.size;
-    const target = setupCanvas('qfWindow', size, size, 320);
-    if (!target) return;
-    drawPlaneInto(target, data.plane, size, size);
-    const context = target.ctx;
-    context.strokeStyle = 'rgba(255,255,255,0.5)';
-    context.lineWidth = 1;
-    for (let position = 8; position < size; position += 8) {
-      context.beginPath(); context.moveTo(position, 0); context.lineTo(position, size); context.stroke();
-      context.beginPath(); context.moveTo(0, position); context.lineTo(size, position); context.stroke();
-    }
-  }
-
-  function renderQfDesignStep() {
-    const data = qfDistortionData();
-    const rows = data.rows;
-    const low = rows[0];
-    const high = rows[rows.length - 1];
-    const blocks = (data.size / 8) * (data.size / 8);
-    const facts = [
-      ['唯一变量', '质量因子 QF，共 ' + rows.length + ' 档（' + low.quality + ' … ' + high.quality + '）'],
-      ['固定项', '测试窗位置、T.81 亮度量化表、DCT/IDCT 累加次序'],
-      ['规模', blocks + ' 个 8×8 块 · ' + rows.length * 4 + ' 个实测点'],
-      ['同源产物', 'results/quant_distortion.csv（MATLAB 侧同名实验）']
-    ].map(function (item) {
-      return '<div class="qfdesign-fact"><b>' + item[0] + '</b><span>' + item[1] + '</span></div>';
-    }).join('');
-    const metrics = [
-      ['① 系数 RMS 误差', 'sqrt(mean((Fq·q − F)²))', '系数域丢了多少'],
-      ['② PSNR', '10·log10(255² / MSE)', '像素域总账'],
-      ['③ 块效应台阶', '平坦处 8 倍数边界的平均 |Δ重建|', '平滑区被切成方块'],
-      ['④ 振铃过冲', '强边缘旁平坦像素的平均偏离', '边缘外荡出的波纹']
-    ].map(function (item) {
-      return '<div class="qfdesign-metric"><b>' + item[0] + '</b><code>' + item[1] + '</code><span>' + item[2] + '</span></div>';
-    }).join('');
-    stage.innerHTML = '<div class="qfdesign">' +
-      '<div class="qfdesign-top">' +
-      '<figure class="qfdesign-window">' + canvasTag('qfWindow', '测试窗') +
-      '<figcaption>测试窗 ' + data.size + '×' + data.size + '（Y 通道）· 细线 = 8×8 块边界</figcaption></figure>' +
-      '<div class="qfdesign-facts">' + facts + '</div>' +
-      '</div>' +
-      '<div class="qfdesign-metrics">' + metrics + '</div>' +
-      '</div>';
-    drawQfDesignWindow(data);
-  }
-
-  /* 09.2 三档放大：只画对照图（曲线挪到 09.3） */
+  /* 09.1 两档放大：整幅原图 + QF 50 / 5 重建，不再画误差图 */
   function drawQfDistortion(data, shown) {
     const size = data.size;
     const cap = qfExpCellCap();
     const source = setupCanvas('qfSource', size, size, cap);
-    if (source) drawPlaneInto(source, data.plane, size, size);
+    if (source) drawRGBInto(source, data.rgb, size, size);
     shown.forEach(function (row) {
       const recon = setupCanvas('qfRecon' + row.quality, size, size, cap);
-      if (recon) drawPlaneInto(recon, row.recon, size, size);
-      const error = setupCanvas('qfError' + row.quality, size, size, cap);
-      if (error) drawErrorInto(error, data.plane, row.recon, size, data.gain);
+      if (recon) drawRGBInto(recon, row.rgb, size, size);
     });
   }
 
   function renderQfDistortionStep() {
-    const data = qfDistortionData();
-    const rows = data.rows;
-    const low = rows[0];
-    const shown = QF_EXP_SHOW.map(function (level) {
-      return rows.filter(function (row) { return row.quality === level; })[0];
-    });
-    const gainText = '×' + data.gain.toFixed(1);
+    const data = qfFullDistortionData();
+    const shown = data.rows;
     const compare = shown.map(function (row) {
       return figure('qfRecon' + row.quality, 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB');
-    }).join('') + shown.map(function (row) {
-      return figure('qfError' + row.quality, '误差 ' + gainText + ' · 最大 ' + row.maxError.toFixed(0));
     }).join('');
     stage.innerHTML = '<div class="qfexp">' +
       '<div class="qfexp-images">' +
       figure('qfSource', '原图（无量化）· ' + data.size + '×' + data.size) +
       compare +
-      '<div class="qfexp-legend"><b>怎么读这组对照</b><br>测试窗是风景示例图中心的一块，只看 Y 通道：平滑天空最容易看出方块，山脊边缘最容易看出鬼影。' +
-      '<br>上排是重建图，下排是 |重建 − 原图| 乘同一增益 ' + gainText + '（越亮差得越多）。平滑区里成片的<b>方块轮廓</b>是块效应，细节边缘外的<b>灰白波纹</b>是振铃。' +
-      '<br>四格共用色标，所以只有 QF ' + low.quality + ' 那格接近满亮。</div>' +
+      '<div class="qfexp-legend"><b>怎么读这组对照</b><br>三张都是彩色整图，只改 QF：QF 50 基本干净，QF 5 天空成片方块、山脊糊开。' +
+      '<br>平滑区的<b>方格</b>就是块效应，强边缘外侧的<b>灰白偏差</b>就是边缘糊。这一页只回答“看得见的坏长什么样”，下一页把它们量出来。</div>' +
       '</div>' +
       '</div>';
     drawQfDistortion(data, shown);
   }
 
-  /* 09.3 四条指标曲线：整页只放一张大图，方便站着讲趋势 */
+  /* 09.2：两张图 + 一句话结论；四组指标不再堆在页脚，只在图上标出两个读数 */
   function renderQfCurveStep() {
     const data = qfDistortionData();
     const rows = data.rows;
-    const low = rows[0];
-    const high = rows[rows.length - 1];
+    const at50 = rows.filter(function (row) { return row.quality === 50; })[0] || rows[0];
+    const at5 = rows[0];
     stage.innerHTML = '<div class="qfexp">' +
-      '<figure class="qfexp-charts">' + canvasTag('qfChart', '四条指标随 QF 的变化') +
-      '<figcaption>四条指标随 QF 的变化：横轴共用 QF，纵轴各自独立</figcaption></figure>' +
-      '<p class="hvs-conclusion">QF 从 ' + high.quality + ' 降到 ' + low.quality +
-      '：系数 RMS 误差 ' + high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) +
-      '（×' + (low.coefRms / Math.max(1e-6, high.coefRms)).toFixed(1) +
-      '），PSNR ' + high.psnr.toFixed(2) + ' → ' + low.psnr.toFixed(2) + ' dB，块效应台阶 ' +
-      high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级，振铃过冲 ' +
-      high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) +
-      ' 级。四条同向恶化，且块效应与振铃的相对涨幅（×3、×7）远大于 PSNR 的下降幅度——‘看得见的坏’主要来自这两条。</p>' +
-      '<div class="qfexp-legend"><b>读法</b><br>横轴 QF 从小到大，纵轴各自量纲。PSNR 越高越好，其余三条越低越好。' +
-      '系数误差与 PSNR 严格单调；块效应台阶与振铃过冲在个别相邻档有几个百分点的起伏（量化相位造成的采样噪声），但整体方向没有例外。</div>' +
+      '<figure class="qfexp-charts">' + canvasTag('qfChart', '画质与可见失真随 QF 的变化') +
+      '<figcaption>左：画质（PSNR）；右：方块与边缘糊，两条线共用灰度级纵轴</figcaption></figure>' +
+      matlabTakeawayHTML('结论', 'QF 从 ' + at50.quality + ' 降到 ' + at5.quality + '：画质 ' +
+        at50.psnr.toFixed(1) + ' → ' + at5.psnr.toFixed(1) + ' dB，方块 ' +
+        at50.blockiness.toFixed(1) + ' → ' + at5.blockiness.toFixed(1) + ' 级，边缘糊 ' +
+        at50.ringing.toFixed(1) + ' → ' + at5.ringing.toFixed(1) + ' 级。' +
+        '<b>量化越粗，画质越差，方块和边缘糊越明显。</b>') +
+      '<div class="qfexp-legend"><b>怎么读</b><br>横轴都是 QF，越往左量化越粗。左线越低越差；右边两条线越高，肉眼看到的方块和边缘糊越多。</div>' +
       '</div>';
     const target = setupCanvas('qfChart', 1200, 430);
-    if (target) drawQuantPanels(target, rows, QF_PANEL_TITLES);
+    if (target) drawQuantStory(target, rows);
   }
 
   /* 静态页与逐项动画共用同一误差量程，避免颜色含义在播放过程中漂移。 */
@@ -6488,62 +6347,13 @@
   /* MATLAB 批量实测（10 章）：数据读取与图表                            */
   /* ------------------------------------------------------------------ */
 
-  /* 三种方法的线型与颜色沿用 MATLAB 图的习惯（蓝实线圆点 / 橙虚线方点 / 青点线三角），
-     方便把网页和 results/figures/02_rate_distortion.png 对照着看 */
-  const MATLAB_METHOD_STYLE = [
-    { key: 'custom_jpeg', label: '自编：频率加权', color: '#1d4ed8', dash: [], marker: 'circle' },
-    { key: 'custom_uniform', label: '自编：等步长', color: '#c2410c', dash: [6, 4], marker: 'square' },
-    { key: 'matlab_jpeg', label: 'MATLAB imwrite', color: '#0f766e', dash: [2, 3], marker: 'triangle' }
-  ];
-  /* 三种采样格式的线型/颜色在 10.1 已定义，10.2–10.4 直接复用，
-     保证“同一种颜色 = 同一种采样”在整章里不变 */
-  const MATLAB_SUBSAMPLING_COLORS = ['#1d4ed8', '#c2410c', '#0f766e'];
-
-  function matlabData() {
-    const data = window.MATLAB_RESULTS;
-    if (!data || !Array.isArray(data.rows) || !data.rows.length) return null;
-    return data;
-  }
-
-  function matlabSubsamplingLabel(data, index, short) {
-    const item = data && data.subsamplings ? data.subsamplings[index] : null;
-    if (!item) return '采样 ' + (index + 1);
-    return short ? item.short : item.label;
-  }
-
-  function matlabSubsamplingStyle(data, index) {
-    const item = data && data.subsamplings ? data.subsamplings[index] : null;
-    const found = item ? MATLAB_SUBSAMPLING_STYLE.filter(function (style) {
-      return style.key === item.key;
-    })[0] : null;
-    return found || {
-      key: item ? item.key : String(index),
-      label: matlabSubsamplingLabel(data, index, false),
-      color: MATLAB_SUBSAMPLING_COLORS[index % MATLAB_SUBSAMPLING_COLORS.length],
-      dash: [], marker: 'circle'
-    };
-  }
-
-  /* 取一条实测序列：按采样 + 方法过滤，再按横轴（bpp 或 Q）升序；
-     imwrite 只在它真实使用的采样里出现，缺值字段（熵位/零系数）直接跳过 */
-  function matlabSeries(data, subsamplingIndex, methodIndex, field, axis) {
-    return data.rows
-      .filter(function (row) {
-        return row.subsampling === subsamplingIndex && row.method === methodIndex &&
-          row[field] !== null && row[field] !== undefined;
-      })
-      .sort(function (a, b) { return a[axis] - b[axis]; })
-      .map(function (row) { return [row[axis], row[field], row.quality]; });
-  }
-
   function matlabLegendHTML(items) {
     return '<div class="matlab-legend">' + items.map(function (item) {
       return '<span><i style="background:' + item.color + '"></i>' + escapeHTML(item.label) + '</span>';
     }).join('') + '</div>';
   }
 
-  /* 10.2–10.4 每页只留一条结论条，位置固定在图表正下方；
-     结论里的数字由调用方按实测数据算好再传进来，不写死 */
+  /* 实验页只在图表正下方留一条结论，数字由调用方按实测数据现算，不写死 */
   function matlabTakeawayHTML(label, html) {
     return '<p class="matlab-takeaway"><b>' + escapeHTML(label) + '</b><span>' + html + '</span></p>';
   }
@@ -6740,7 +6550,7 @@
       yLabel: 'PSNR / dB',
       xFormat: function (value) { return value < 10 ? value.toFixed(1) : String(Math.round(value)); },
       yFormat: function (value) { return String(Math.round(value)); },
-      title: '三种采样的率失真曲线'
+      title: '画质：文件越大，画质越好'
     });
     MATLAB_SUBSAMPLING_STYLE.forEach(function (style) {
       drawLineSeries(ctx, colorSeries(data, style.key, 'psnr', 'bpp'), rateScales, style);
@@ -6784,7 +6594,7 @@
       yLabel: '体积占 4:4:4 的 %',
       xFormat: function (value) { return String(Math.round(value)); },
       yFormat: function (value) { return value.toFixed(0) + '%'; },
-      title: '同 QF 下的体积比'
+      title: '体积：4:2:0 最省'
     });
     ratioSeries.forEach(function (item) { drawLineSeries(ctx, item.points, ratioScales, item.style); });
 
@@ -6809,167 +6619,31 @@
 
   function renderMatlabColorStep() {
     const data = colorReferenceData();
-    const caption = '同一张 1024×1024 风景照片的 30 组实测：左 = 三种采样的率失真，右 = 同 QF 下的体积比。';
-    let note;
+    const caption = '同一张 1024×1024 风景照片的 30 组实测：左 = 画质随文件码率的变化，右 = 同一 QF 下三种采样的体积比。';
+    let takeaway = '';
+    let note = '未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。';
     if (data) {
       const qualities = data.reference.qualities;
       const midQuality = qualities.indexOf(50) >= 0 ? 50 : qualities[Math.floor(qualities.length / 2)];
-      const topQuality = qualities[qualities.length - 1];
       const midBase = colorCaseAt(data, midQuality, '444');
       const midSmall = colorCaseAt(data, midQuality, '420');
-      const topBase = colorCaseAt(data, topQuality, '444');
-      const topSmall = colorCaseAt(data, topQuality, '420');
       note = '数据来源：<code>src/run_color_experiment.m</code> → <code>web/color_reference.js</code>' +
         (data.reference.generatedAt
           ? '（' + escapeHTML(data.reference.generatedAt) + '，MATLAB ' + escapeHTML(data.reference.generatedBy || '') + '）'
           : '') + '。';
-      if (midBase && midSmall && topBase && topSmall) {
-        note += 'QF = ' + midQuality + ' 时 4:2:0 的文件是 4:4:4 的 ' +
-          (100 * midSmall.fileBytes / midBase.fileBytes).toFixed(1) + '%，PSNR 低 ' +
-          (midBase.psnr - midSmall.psnr).toFixed(2) + ' dB；QF = ' + topQuality + ' 时体积占比 ' +
-          (100 * topSmall.fileBytes / topBase.fileBytes).toFixed(1) + '%，PSNR 差却扩大到 ' +
-          (topBase.psnr - topSmall.psnr).toFixed(2) + ' dB——此时误差主要来自被砍掉的色度，不是量化。';
+      if (midBase && midSmall) {
+        takeaway = matlabTakeawayHTML('结论', '同一 QF = ' + midQuality + '：4:2:0 的文件只有 4:4:4 的 ' +
+          (100 * midSmall.fileBytes / midBase.fileBytes).toFixed(0) + '%，画质只低 ' +
+          (midBase.psnr - midSmall.psnr).toFixed(1) + ' dB。<b>少采颜色，文件明显变小，画质几乎不变。</b>');
       }
-    } else {
-      note = '未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。';
     }
     stage.innerHTML = matlabLegendHTML(MATLAB_SUBSAMPLING_STYLE) +
       '<figure>' + canvasTag('matlabColorChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
-      '<p class="note">' + note + '</p>';
+      takeaway + '<p class="note">' + note + '</p>';
     if (!data) return;
     const narrow = SMALL_SCREEN;
     drawColorCostPanels(setupCanvas('matlabColorChart', narrow ? 420 : 900, narrow ? 700 : 350),
       data, narrow ? 1 : 2);
-  }
-
-  /* 一种采样一块面板（共三块），三种量化策略放同一坐标系对照；
-     imwrite 只出现在它真实使用的采样面板里，没有数据就少画一条线，不补假点。
-     窄屏改成单列堆叠，避免三块面板被压成邮票大小 */
-  function drawRatePanels(target, data, columns) {
-    const ctx = target.ctx;
-    const cols = columns === 1 ? 1 : 3;
-    const rows = Math.ceil(data.subsamplings.length / cols);
-    const gap = { x: 52, y: 40 };
-    const panelW = (target.w - 24 - gap.x * (cols - 1)) / cols;
-    const panelH = (target.h - 10 - gap.y * (rows - 1)) / rows;
-    data.subsamplings.forEach(function (subsampling, subsamplingIndex) {
-      const box = {
-        x: 12 + (subsamplingIndex % cols) * (panelW + gap.x),
-        y: 6 + Math.floor(subsamplingIndex / cols) * (panelH + gap.y),
-        w: panelW,
-        h: panelH
-      };
-      const series = MATLAB_METHOD_STYLE.map(function (style, methodIndex) {
-        return { style: style, points: matlabSeries(data, subsamplingIndex, methodIndex, 'psnr', 'bpp') };
-      });
-      let maxBpp = 0;
-      let minPsnr = Infinity;
-      let maxPsnr = -Infinity;
-      series.forEach(function (item) {
-        item.points.forEach(function (point) {
-          if (point[0] > maxBpp) maxBpp = point[0];
-          if (point[1] < minPsnr) minPsnr = point[1];
-          if (point[1] > maxPsnr) maxPsnr = point[1];
-        });
-      });
-      if (!isFinite(minPsnr)) return;
-      const xMax = Math.ceil(maxBpp * 1.04 * 2) / 2;
-      const yMin = Math.floor((minPsnr - 2) / 5) * 5;
-      const yMax = Math.ceil((maxPsnr + 1) / 5) * 5;
-      const scales = drawChartFrame(ctx, box, {
-        xMin: 0, xMax: xMax, yMin: yMin, yMax: yMax,
-        xTicks: niceTicks(0, xMax, 5),
-        yTicks: niceTicks(yMin, yMax, 4),
-        xLabel: 'bpp（完整文件）',
-        yLabel: 'PSNR / dB',
-        xFormat: function (value) { return value < 10 ? value.toFixed(1) : String(Math.round(value)); },
-        yFormat: function (value) { return String(Math.round(value)); },
-        title: subsampling.short
-      });
-      series.forEach(function (item) { drawLineSeries(ctx, item.points, scales, item.style); });
-    });
-  }
-
-  function renderMatlabRateStep() {
-    const data = matlabData();
-    const caption = '同一张 1024×1024 风景照片的 70 组实测：三块面板依次是 4:4:4 / 4:2:2 / 4:2:0，' +
-      '每块里的三条线是三种量化策略，10 个实测点只连线不平滑。';
-    let takeaway = '';
-    let note = '未找到 MATLAB 实测数据：请先在仓库根目录运行 <code>python tools/export_matlab_results.py</code> 生成 <code>web/matlab_results.js</code>。';
-    if (data) {
-      /* 边际收益用 4:4:4 自编加权的首两点与末两点现算，避免把 32 dB / 1.5 dB 写死 */
-      const curve = matlabSeries(data, 0, 0, 'psnr', 'bpp');
-      const first = curve[0];
-      const last = curve[curve.length - 1];
-      const lowSlope = (curve[1][1] - first[1]) / (curve[1][0] - first[0]);
-      const highSlope = (last[1] - curve[curve.length - 2][1]) / (last[0] - curve[curve.length - 2][0]);
-      takeaway = matlabTakeawayHTML('结论', '码率越高画质越好，但收益迅速衰减：4:4:4 从 ' +
-        first[0].toFixed(2) + ' bpp / ' + first[1].toFixed(1) + ' dB 到 ' +
-        last[0].toFixed(1) + ' bpp / ' + last[1].toFixed(1) + ' dB；低码率段每多 1 bpp 换 ' +
-        lowSlope.toFixed(1) + ' dB，高码率段只剩 ' + highSlope.toFixed(1) + ' dB。' +
-        '同一个 QF 下三种策略的码率不同，不能横比。');
-      note = '数据：<code>' + escapeHTML(data.source.measurements) + '</code>（' +
-        escapeHTML(data.environment || 'MATLAB R2024b') + '，' + escapeHTML(data.generatedAt || '') +
-        '），共 ' + data.rows.length + ' 组，前端只重绘不插值。';
-    }
-    stage.innerHTML = matlabLegendHTML(MATLAB_METHOD_STYLE) +
-      '<figure>' + canvasTag('matlabRateChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
-      takeaway + '<p class="note">' + note + '</p>';
-    if (!data) return;
-    const narrow = SMALL_SCREEN;
-    drawRatePanels(setupCanvas('matlabRateChart', narrow ? 420 : 940, narrow ? 1000 : 430), data, narrow ? 1 : 3);
-  }
-
-  /* 10.5：MATLAB 侧的量化失真实验（src/quant_distortion_experiment.m）。
-     与 11 章浏览器实验同窗、同表、同 DCT/IDCT 累加次序，两套独立实现互相印证。 */
-  function renderQfVerifyStep() {
-    const data = matlabData();
-    const quant = data && data.quantDistortion;
-    const caption = '同一块测试窗、同一张量化表：MATLAB 离线实测量出的四条曲线。';
-    let takeaway = '';
-    let note = '未找到 MATLAB 量化失真数据：请先在仓库根目录运行 <code>run_project</code>' +
-      '（内部会调用 <code>src/quant_distortion_experiment.m</code>），再运行 ' +
-      '<code>python tools/export_matlab_results.py</code>。';
-    if (quant && quant.rows && quant.rows.length) {
-      const rows = quant.rows;
-      const low = rows[0];
-      const high = rows[rows.length - 1];
-      /* 与前面三页的现场计算逐点相减；差值现算，任一侧改算法都会立刻暴露 */
-      const browser = qfDistortionData();
-      let maxDelta = 0;
-      let compared = 0;
-      rows.forEach(function (row) {
-        const match = browser.rows.filter(function (item) { return item.quality === row.quality; })[0];
-        if (!match) return;
-        compared += 1;
-        ['coefRms', 'psnr', 'blockiness', 'ringing'].forEach(function (field) {
-          maxDelta = Math.max(maxDelta, Math.abs(row[field] - match[field]));
-        });
-      });
-      takeaway = matlabTakeawayHTML('交叉验证', '两套独立实现在 ' + compared + ' 档上逐点相减，四项指标最大偏差 ' +
-        maxDelta.toFixed(4) + '。MATLAB 侧 QF ' + high.quality + ' → ' + low.quality + '：系数 RMS 误差 ' +
-        high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) + '、PSNR ' +
-        high.psnr.toFixed(2) + ' → ' + low.psnr.toFixed(2) + ' dB、块效应台阶 ' +
-        high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级、振铃过冲 ' +
-        high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) +
-        ' 级，与浏览器现场值逐点相同——网页上的数不是“为了好看调的”。');
-      note = '数据：<code>' + escapeHTML(quant.source || 'results/quant_distortion.csv') +
-        '</code>（' + escapeHTML(data.environment || 'MATLAB R2024b') + '，' +
-        escapeHTML(data.generatedAt || '') + '），窗口、量化表与 DCT 累加次序都与前面三页同源，前端只重绘不重算。';
-    }
-    stage.innerHTML = '<figure>' + canvasTag('matlabQuantChart', caption) +
-      '<figcaption>' + caption + '</figcaption></figure>' +
-      '<div class="qfexp-legend"><b>四条指标怎么算</b><br>' +
-      'PSNR：分析窗内 10·log10(255²/MSE)；' +
-      '系数 RMS 误差：sqrt(mean((Fq·q − F)²))，只看反量化系数与原系数的差；' +
-      '块效应台阶：原图本来平坦处（|Δ| ≤ 3）在 8×8 边界上的平均 |Δ重建|，单位灰度级；' +
-      '振铃过冲：3×3 平坦但 5×5 内有强边缘的像素上，平均 |重建 − 原图|，单位灰度级。' +
-      '<br>MATLAB 侧代码在 <code>src/quant_distortion_experiment.m</code>，逐档数值见 <code>results/quant_distortion.csv</code>。</div>' +
-      takeaway + '<p class="note">' + note + '</p>';
-    if (!quant || !quant.rows) return;
-    const narrow = SMALL_SCREEN;
-    const target = setupCanvas('matlabQuantChart', narrow ? 420 : 1200, narrow ? 760 : 430);
-    if (target) drawQuantPanels(target, quant.rows, QF_PANEL_TITLES);
   }
 
   /* 误差图默认画「原始 vs 解码重建」并放大 10 倍；比较对象与放大倍数可传入覆盖。 */
@@ -7810,16 +7484,16 @@
     renderHuffmanStep, renderBitstreamStep, renderDecEntropyStep,
     renderDequantStep, renderIdctStep,
     renderVisualLumaStep, renderVisualFreqStep, renderOpeningStep,
-    renderMatlabColorStep, renderMatlabRateStep,
+    renderMatlabColorStep,
+    function () {}, /* 17：10.2 已下线，保持下标 */
     /* 18：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
     renderYccPlanesStep,
     /* 19：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
     renderFrequencySolidStep,
-    /* 20–23：09 章量化失真实验四页（设计 → 三档放大 → 曲线 → 交叉验证） */
-    renderQfDesignStep,
+    /* 20–21：09 章量化失真实验两页（两档放大 → 一张图看懂） */
     renderQfDistortionStep,
     renderQfCurveStep,
-    renderQfVerifyStep
+    function () {} /* 22：09.3 交叉验证已下线，保持下标 */
   ];
 
   /* ------------------------------------------------------------------ */
@@ -7870,6 +7544,7 @@
         else if (action === 'qfdist') {
           /* 重算实验：清掉缓存后原地重绘这一页（换图/换窗后指标才跟着变） */
           state.qfDistortion = null;
+          state.qfFullDistortion = null;
           RENDERERS[state.step]();
         }
       });
@@ -8180,9 +7855,9 @@
     /* 量化页刻意分屏：四宫格铺满首屏，算式与统计卡留在首屏之外，下滚才看见。
        这一页不接受“压到一屏”的收缩，否则画布会被压缩去迁就下方内容。 */
     if (stage.querySelector('.quant-grid')) return;
-    /* 09 章量化失真实验同理：上下两排对照图 + 四联曲线，硬压会把曲线压成一条线，
+    /* 09 章量化失真实验同理：并排对照图 / 两张曲线，硬压会把曲线压成一条线，
        矮屏宁可让页面滚动，也保住图的尺寸。 */
-    if (stage.querySelector('.qfexp') || stage.querySelector('.qfdesign')) return;
+    if (stage.querySelector('.qfexp')) return;
     const canvases = Array.prototype.slice.call(stage.querySelectorAll('canvas')).map(function (canvas) {
       const rect = canvas.getBoundingClientRect();
       const ratio = rect.height > 0 ? rect.width / rect.height : 1;
@@ -8943,11 +8618,11 @@
     { id: 'quant', short: '量化', title: '量化：系数域中真正丢信息的一步', code: '06', steps: [5] },
     { id: 'packResult', short: '码流与结果', title: 'Zigzag/Huffman 与熵编码输出', code: '07', steps: [6, 7, 8, 9] },
     { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12] },
-    /* 实验章提前：量化失真四页放在所有实验最前面，09 章号接在 08 解码之后；
+    /* 实验章提前：量化失真两页放在所有实验最前面，09 章号接在 08 解码之后；
        它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
-    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与振铃', code: '09', steps: [20, 21, 22, 23] },
-    /* MATLAB 批量实测：只保留讲解价值最高的两页（彩色率失真、70 组率失真曲线） */
-    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 批量实验数据', code: '10', steps: [16, 17] }
+    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与边缘细节偏差', code: '09', steps: [20, 21] },
+    /* MATLAB 批量实测：只保留一张图能讲清结论的 30 组彩色实测 */
+    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 实测：彩色率失真', code: '10', steps: [16] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {
@@ -9001,6 +8676,9 @@
       window.addEventListener('resize', syncStepperWidth);
     }
     loadImage(sampleRGB(samples[0]), samples[0].name, samples[0].width, samples[0].height);
+    /* 支持 #step=N 直接打开某一节点，答辩时可按讲稿跳转，也便于截图核对 */
+    const direct = /^#step=(\d+)$/.exec(window.location.hash || '');
+    if (direct) setStep(Number(direct[1]) - 1);
   }
 
   init();

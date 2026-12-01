@@ -303,8 +303,8 @@
   .dequant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,var(--dq-cell,380px)));
     justify-content:center;gap:18px 20px;align-items:start;width:100%}
   .dequant-grid figcaption{margin-top:7px}
-  /* 11 章量化失真实验：上排 原图 + 三档重建、下排三档误差图 + 读图说明，
-     再接一排四联指标曲线；四列在窄屏塌成两列 */
+  /* 09 章量化失真实验：并排 原图 + 两档重建 + 读图说明；
+     下一页是一张两面板的结论图，窄屏改成单列 */
   .qfexp{display:flex;flex-direction:column;gap:12px;width:100%}
   .qfexp-images{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
   .qfexp-images figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
@@ -483,7 +483,7 @@
   .matlab-ref-head{font-size:13px;font-weight:600;color:var(--text);margin-bottom:0}
   .matlab-ref-head span{display:block;font-weight:400;color:var(--muted);font-size:11.5px;margin-top:4px;line-height:1.5}
   .matlab-ref-live{font-size:12px;color:#1e3a8a;background:var(--blue-soft);border-left:3px solid var(--blue);border-radius:0 8px 8px 0;padding:8px 10px;margin:0 0 10px;line-height:1.7}
-  /* 10.2–10.4 的结论条：一页只留一句结论，数字由 JS 按实测数据现算，避免写死 */
+  /* 实验页的结论条：一页只留一句结论，数字由 JS 按实测数据现算，避免写死 */
   .matlab-takeaway{display:flex;align-items:flex-start;gap:9px;margin:10px 0 0;padding:9px 12px;border-left:3px solid #0f766e;border-radius:0 9px 9px 0;background:#f0fdfa;color:#134e4a;font-size:12.5px;line-height:1.65}
   .matlab-takeaway b{flex:none;font-size:11.5px;letter-spacing:.02em;color:#0f766e;padding-top:1px}
   .matlab-ref-scroll{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}
