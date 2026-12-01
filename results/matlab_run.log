@@ -1,7 +1,7 @@
 JPEG experiment | MATLAB 24.2.0.2712019 (R2024b) | release 2024b
 TESTS PASSED: 28 colour round trips + uniform + malformed input + mathematical checks.
 Maximum independent decoder difference: 3 levels.
-输入：C:\Users\26056\Desktop\DSP_homework\大作业\tests\data\demo_photo_1024_page.png（1024×1024 RGB）
+输入：C:\Users\WYH01\Desktop\学校课程\数字信号处理\大作业\data\demo_photo_1024_page.png（1024×1024 RGB）
 custom_jpeg    444 Q  5: file=  42608 psnr=25.306 zero=0.988
 custom_jpeg    444 Q 10: file=  53790 psnr=28.074 zero=0.980
 custom_jpeg    444 Q 20: file=  77521 psnr=30.348 zero=0.967
@@ -73,6 +73,18 @@ matlab_jpeg    420 Q 90: file= 258214 psnr=35.455 zero=NaN
 matlab_jpeg    420 Q 95: file= 392411 psnr=37.297 zero=NaN
 matlab_jpeg    420 Q100: file= 837143 psnr=38.861 zero=NaN
 已写出 measurements.csv（70 组）与 color_reference.json（30 组）
-已写出 C:\Users\26056\Desktop\DSP_homework\大作业\tests\web\color_reference.js（30 个档位，10.1 KB）
-DONE: 70 measurements (70 jpg), elapsed 181.2 s.
-Results: C:\Users\26056\Desktop\DSP_homework\大作业\tests\results
+quant_distortion: QF=  5 | coefRms 9.80 | PSNR 28.32 dB | block 5.08 | ring 8.67
+quant_distortion: QF=  8 | coefRms 8.07 | PSNR 30.00 dB | block 4.85 | ring 7.21
+quant_distortion: QF= 12 | coefRms 6.91 | PSNR 31.35 dB | block 5.02 | ring 5.94
+quant_distortion: QF= 16 | coefRms 6.23 | PSNR 32.24 dB | block 4.68 | ring 4.42
+quant_distortion: QF= 20 | coefRms 5.79 | PSNR 32.88 dB | block 4.52 | ring 4.87
+quant_distortion: QF= 25 | coefRms 5.38 | PSNR 33.52 dB | block 4.15 | ring 4.33
+quant_distortion: QF= 32 | coefRms 4.98 | PSNR 34.20 dB | block 4.03 | ring 3.80
+quant_distortion: QF= 40 | coefRms 4.64 | PSNR 34.81 dB | block 3.68 | ring 3.94
+quant_distortion: QF= 50 | coefRms 4.31 | PSNR 35.44 dB | block 3.34 | ring 3.47
+quant_distortion: QF= 65 | coefRms 3.85 | PSNR 36.43 dB | block 3.08 | ring 3.37
+quant_distortion: QF= 80 | coefRms 3.16 | PSNR 38.15 dB | block 2.54 | ring 2.45
+quant_distortion: QF= 95 | coefRms 1.49 | PSNR 44.68 dB | block 1.59 | ring 1.22
+已写出 C:\Users\WYH01\Desktop\学校课程\数字信号处理\大作业\web\color_reference.js（30 个档位，10.1 KB）
+DONE: 70 measurements (70 jpg), elapsed 170.0 s.
+Results: C:\Users\WYH01\Desktop\学校课程\数字信号处理\大作业\results

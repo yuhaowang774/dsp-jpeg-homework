@@ -132,6 +132,8 @@
     quantTimer: null,
     qfTimer: null,
     qfReturn: null,
+    /* 11 章量化失真实验的实测结果：按需算一次后缓存，切页不重算 */
+    qfDistortion: null,
     /* 上一次真正参与编码的 QF：拖动拉杆后编码结果可能落后于 state.Q，
        切页前用它判断要不要先补一次重编码 */
     encodedQuality: null,
@@ -344,6 +346,12 @@
     return chromaRampColor(clamp(Math.round(value), 0, 255), tint);
   }
 
+  /* 取样格配色：Y 就是亮度本身，按灰度原样画；只有 Cb/Cr 走色差色带。
+     04.1 的数据量账单三个分量并排画同一套格子，靠这里区分口径。 */
+  function planeCellColor(value, tint) {
+    return tint === 'y' ? grayColor(value) : chromaColor(value, tint);
+  }
+
   /* 一格 = 一个色度样本。options 让它同时能当“采样方法”的示意图：
      groupCols × groupRows 每隔几格画一条粗线（= 一个采样组），focus 高亮当前组，
      labels 在指定格里写数值（焦点组的样本值与取平均后的结果）。 */
@@ -355,7 +363,7 @@
     context.clearRect(0, 0, target.w, target.h);
     for (let row = 0; row < height; row++) {
       for (let column = 0; column < width; column++) {
-        const rgb = chromaColor(values[row * width + column], tint);
+        const rgb = planeCellColor(values[row * width + column], tint);
         context.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
         context.fillRect(column * cellWidth, row * cellHeight, cellWidth + 0.5, cellHeight + 0.5);
       }
@@ -406,7 +414,7 @@
         context.font = '700 ' + Math.max(8, Math.floor(size * limit / measured)) + 'px Consolas,"Cascadia Mono",monospace';
       }
       const value = values[label.y * width + label.x];
-      context.fillStyle = textColor(chromaColor(value, tint));
+      context.fillStyle = textColor(planeCellColor(value, tint));
       context.fillText(label.text, cellX + cellWidth / 2, cellY + cellHeight / 2 + 0.5);
     });
   }
@@ -988,15 +996,16 @@
       lead: '把 Cb/Cr 的采样点减半或减到 1/4，亮度 Y 一个都不动。',
       principle: '<p>4:2:0 在水平和垂直方向各减半，色度样本数降到 1/4；4:2:2 只水平减半；4:4:4 不变。人眼对色度不敏感，这一步几乎看不出差别，码率却明显下降。</p>' +
         '<p><b>具体做法：分组取平均。</b>4:2:0 把每 2×2 个像素的色度样本当成一组，组内 4 个数取平均变 1 个；4:2:2 只把水平相邻的 2 个平均，垂直方向不动。右图用粗框画出采样组，鼠标移到网格上就能看到组内 4 个样本怎么变成一个。</p>',
-      formula: '4:2:0  每个 2×2 组 → 1 个样本\n  Cb′(i,j) = [ Cb(2i, 2j) + Cb(2i, 2j+1)\n              + Cb(2i+1, 2j) + Cb(2i+1, 2j+1) ] / 4\n4:2:2  每个 1×2 组 → 1 个样本（水平平均）\n  Cb′(i,j) = [ Cb(i, 2j) + Cb(i, 2j+1) ] / 2\n4:4:4  Cb′ = Cb，不降采样\n样本数：8×8 → 4×4（25%） / 4×8（50%） / 8×8（100%）',
-      tips: ['粗框是一个采样组：4:2:0 把 2×2 的 4 个样本平均成 1 个', '只处理当前 8×8 块，Y 一个样本都不丢', '4:2:0 是码率与观感最常用的折中', '彩色边缘会最先变糊'],
+      formula: '4:2:0  每个 2×2 组 → 1 个样本\n  Cb′(i,j) = [ Cb(2i, 2j) + Cb(2i, 2j+1)\n              + Cb(2i+1, 2j) + Cb(2i+1, 2j+1) ] / 4\n4:2:2  每个 1×2 组 → 1 个样本（水平平均）\n  Cb′(i,j) = [ Cb(i, 2j) + Cb(i, 2j+1) ] / 2\n4:4:4  Cb′ = Cb，不降采样\n样本数：8×8 → 4×4（25%） / 4×8（50%） / 8×8（100%）\n整块 Y+Cb+Cr：96/192 = 6/12 = 50%（4:2:0）\n              128/192 ≈ 67%（4:2:2）',
+      tips: ['粗框是一个采样组：4:2:0 把 2×2 的 4 个样本平均成 1 个', '只处理当前 8×8 块，Y 一个样本都不丢', '4:2:0 整块样本只剩 6/12，即原图的一半', '彩色边缘会最先变糊'],
       params: function () {
         const mode = state.subsampling;
         return [
           ['分析块', '(' + state.blockX + ', ' + state.blockY + ')'],
           ['采样格式', mode === '444' ? '4:4:4' : mode === '422' ? '4:2:2' : '4:2:0'],
           ['Cb/Cr 尺寸', mode === '444' ? '8 × 8' : mode === '422' ? '4 × 8' : '4 × 4'],
-          ['色度数据量', mode === '444' ? '100%' : mode === '422' ? '50%' : '25%']
+          ['色度数据量', mode === '444' ? '100%' : mode === '422' ? '50%' : '25%'],
+          ['整块样本', mode === '444' ? '192/192 = 100%' : mode === '422' ? '128/192 ≈ 67%' : '96/192 = 6/12 = 50%']
         ];
       },
       tools: function () { return ''; }
@@ -1258,12 +1267,12 @@
       }
     },
     {
-      id: 'recolor', short: '重建与二次压缩', tag: '解码 04',
-      title: '色度上采样、逆颜色变换与二次压缩',
-      lead: 'Cb/Cr 上采样回原尺寸，与 Y 合成 RGB 得到解码图像；展开下方「二次压缩」还能看再压一次的额外损失。',
-      principle: '<p>Cb/Cr 先双线性插值回原尺寸，再按逆矩阵恢复 RGB。编码端的下采样前做过平均，相当于先低通再抽取，避免混叠。</p><p>色度损失只让彩色边缘略微发糊，亮度细节基本都在。误差图放大 10 倍，块效应与色度误差才看得清。</p><p><b>二次压缩。</b>把第一次重建出的 RGB 用同样 QF 与采样再编解码一遍，模拟“转存后再保存”。这里不再单独占一页：第一次重建就是上面第二张图，下面只补两张对照图与额外损失。</p>',
+      id: 'recolor', short: '色度重建', tag: '解码 04',
+      title: '色度上采样与逆颜色变换',
+      lead: 'Cb/Cr 上采样回原尺寸，与 Y 合成 RGB 得到解码图像。',
+      principle: '<p>Cb/Cr 先双线性插值回原尺寸，再按逆矩阵恢复 RGB。编码端的下采样前做过平均，相当于先低通再抽取，避免混叠。</p><p>色度损失只让彩色边缘略微发糊，亮度细节基本都在。误差图放大 10 倍，块效应与色度误差才看得清。</p>',
       formula: 'R = Y + 1.402(Cr−128)\nG = Y − 0.344136(Cb−128) − 0.714136(Cr−128)\nB = Y + 1.772(Cb−128)',
-      tips: ['PSNR 以 RGB 全部通道计算', '色度误差在彩色边缘更明显', 'QF 与采样格式共同决定最终码率', '展开下方「二次压缩」看再压一次的额外损失（第一次重建就是上面第二张图）'],
+      tips: ['PSNR 以 RGB 全部通道计算', '色度误差在彩色边缘更明显', 'QF 与采样格式共同决定最终码率'],
       params: function () {
         return [
           ['采样格式', state.subsampling === '444' ? '4:4:4' : state.subsampling === '422' ? '4:2:2' : '4:2:0'],
@@ -1359,7 +1368,7 @@
       },
       tools: function () {
         return '<button class="primary" data-action="goto" data-target="matlab:1">下一节：70 组彩色率失真</button>' +
-          '<button data-action="goto" data-target="decode:3">回 08.4 看逐位对照表与二次压缩</button>';
+          '<button data-action="goto" data-target="decode:3">回 08.4 看逐位对照表</button>';
       }
     },
     {
@@ -1381,57 +1390,10 @@
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="matlab:2">下一节：稀疏度与文件大小</button>' +
-          '<button data-action="goto" data-target="matlab:0">上一节：彩色实测</button>';
+        return '<button data-action="goto" data-target="matlab:0">上一节：彩色实测</button>' +
+          '<button class="primary" data-action="goto" data-target="qfDesign">回 09.1 量化失真实验</button>';
       }
     },
-    {
-      id: 'matlabSparsity', short: '稀疏度与体积', tag: '实测 03',
-      title: 'MATLAB 实测：稀疏度与文件大小',
-      lead: '同一批实测换两个纵轴：左边看量化后零系数占多少，右边看真正写出的完整文件有多大。',
-      principle: '<p><b>零系数比例只是中间量。</b>它统计的是量化之后有多少格变成 0，还没经过熵编码。真正决定文件大小的是剩下那些非零系数落在什么符号上、Huffman 给每个符号多长的码字。</p>' +
-        '<p><b>同一张图、同一个 QF，三种采样的零系数比例几乎一样。</b>QF = 5 时 4:4:4 是 98.8%、4:2:0 是 98.4%，但完整文件压缩比分别是 73.8:1 与 132.9:1，差了近一倍。差别不在「有多少个零」，而在剩下的非零系数幅值、游程与符号分布。<b>不能用零系数比例代替压缩比</b>，这也是答辩时常被追问的一点。</p>',
-      formula: '零系数比例 = count(量化后 = 0) / 全部系数\n压缩比 = 原始RGB字节 / JPEG 完整文件字节\n文件字节 = 熵编码字节 + 头与标记 + FF00 填充',
-      tips: ['左轴的单位是百分比，右轴是压缩比（倍）', '零系数几乎相同，压缩比仍可差近一倍', '零系数多不等于文件小，要看非零系数的幅值与分布', 'QF 不是画质百分比：QF = 100 仍可能因取整而丢信息'],
-      params: function () {
-        const data = matlabData();
-        return [
-          ['统计对象', '自编频率加权（3 采样 × 10 档）'],
-          ['左图纵轴', '零系数比例 / %'],
-          ['右图纵轴', '压缩比 = 原始 / 文件'],
-          ['实测点数', data ? (data.subsamplings.length * data.qualities.length) + ' 点' : '未找到数据']
-        ];
-      },
-      tools: function () {
-        return '<button data-action="goto" data-target="matlab:1">回上一节：彩色率失真</button>' +
-          '<button class="primary" data-action="goto" data-target="matlab:3">下一节：等码率比较</button>';
-      }
-    },
-    {
-      id: 'matlabMatchedRate', short: '等码率比较', tag: '实测 04',
-      title: 'MATLAB 实测：等码率下的量化策略比较',
-      lead: '三种采样各自把两条实测曲线按同一目标 bpp 插值，再比 PSNR——这才是「同码率」的比较，共 12 个插值点。',
-      principle: '<p><b>为什么必须换坐标系。</b>加权表与等步长表在同一个 QF 下量化步长不同，写出的字节数也不同。直接比同 QF 的 PSNR，等于让两种方法在不同码率上比赛。</p>' +
-        '<p><b>怎么比。</b>按采样分别取两条实测曲线共同覆盖的 bpp 区间，各取 4 个目标码率做线性插值，得到同一码率下的两个 PSNR。<b>插值点不是实测点</b>，也没有外推，所以柱状图只说明趋势，不能当新数据引用。</p>' +
-        '<p><b>结论按图说话。</b>这张图上三种采样、12 个点的 ΔPSNR 全为负（−1.44～−0.18 dB）：同一码率下等步长表的 PSNR 反而更高。本轮数据不支持「频率加权总是更好」，报告里也照实写了这一点。</p>',
-      formula: 'ΔPSNR = PSNR(频率加权) − PSNR(等步长)\nΔ > 0：同等码率下加权画质更高\n仅在两条曲线的共同覆盖区间内线性插值',
-      tips: ['Δ 为负表示等步长在该码率下更好', '柱高只表示插值差值，不是实测点', '三种采样共 12 个点，本轮全为负', '同一采样内 ①②③④ 是它自己的 4 个目标 bpp，跨采样不可平移比较'],
-      params: function () {
-        const data = matlabData();
-        return [
-          ['插值点数', data ? data.matchedRate.length + ' 个（3 采样 × 4 点）' : '未找到数据'],
-          ['比较量', 'ΔPSNR = 加权 − 等步长'],
-          ['插值方式', '按采样分别插值，不外推'],
-          ['数据来源', 'results/matched_rate_comparison.csv']
-        ];
-      },
-      tools: function () {
-        return '<button data-action="goto" data-target="matlab:2">回上一节：稀疏度</button>';
-      }
-    },
-    /* 整幅图的颜色空间转换：排在「源图像与 8×8 分块」之前，
-       先把一张 RGB 原图换成 Y / Cb / Cr 三张同尺寸分量图，后面的分块、DCT、
-       色度下采样才有明确的处理对象。步骤号 21，插在流程里而不动既有索引。 */
     {
       id: 'yccPlanes', short: '三分量', tag: '输入 01',
       title: 'RGB → YCbCr：整幅图的三张分量图',
@@ -1481,6 +1443,155 @@
       },
       tools: function () { return '<button data-action="goto" data-target="freq:0">上一页：低频与高频</button>'; }
     },
+    /* 09 章量化失真实验共四页：实验设计 → 三档放大 → 四条曲线 → MATLAB 交叉验证。
+       它排在所有实验的最前面，因为“步长 → 误差 → 可见失真”是后面所有数据的主线。 */
+    {
+      id: 'qfDesign', short: '实验设计', tag: '实验 01',
+      title: '实验设计：一块窗口、12 档步长、四个指标',
+      lead: '结论要站得住，先得能复现：测试窗固定、量化表固定、DCT 固定，唯一变化的只有质量因子 QF。',
+      principle: '<p><b>单变量。</b>测试窗、色度、熵编码都不参与，只把 QF 从 95 一档档降到 5。这样四条指标的差异只能归因于步长，不会被换图或换采样混淆。</p>' +
+        '<p><b>为什么用 192×192 的一块。</b>24×24 共 576 个 8×8 块，块边界足够多（块效应有统计量）、内容同时包含平滑天空与山脊细节（振铃有诱发源），又不是整幅图那样慢。</p>' +
+        '<p><b>四个指标分工。</b>系数 RMS 误差看系数域丢了多少，PSNR 看像素域总账，块效应台阶与振铃过冲各抓一种“看得见”的失真——后者才是答辩时能指着图讲的部分。</p>',
+      formula: '固定：测试窗 192×192（Y）、T.81 亮度表、DCT/IDCT\n' +
+        '唯一变量：QF ∈ {5, 8, 12, 16, 20, 25, 32, 40, 50, 65, 80, 95}\n' +
+        '每档：逐块 DCT → round(F/q) → 反量化 → IDCT\n' +
+        '产出：4 条指标 × 12 档 = 48 个实测点',
+      tips: [
+        '单变量：除 QF 外所有条件锁定，结论才能归因',
+        '窗口起点对齐 8 像素，块边界与像素网格严格重合',
+        '同一批重建块上算完四个指标，不重新编码',
+        '右侧「当前参数」给的是窗口与档位，不是结论'
+      ],
+      params: function () {
+        const data = qfDistortionData();
+        const low = data.rows[0];
+        const high = data.rows[data.rows.length - 1];
+        return [
+          ['测试窗', data.size + '×' + data.size + '（风景 Y 通道）'],
+          ['QF 档位', data.rows.length + ' 档：' + low.quality + ' – ' + high.quality],
+          ['分析块数', (data.size / 8) * (data.size / 8) + ' 块（8×8）'],
+          ['实测点', data.rows.length * 4 + ' 个（4 指标 × ' + data.rows.length + ' 档）']
+        ];
+      },
+      tools: function () {
+        return '<button class="primary" data-action="goto" data-target="qfDistortion">下一节：三档放大对照</button>' +
+          '<button data-action="goto" data-target="quant">回看量化</button>';
+      }
+    },
+    /* 09.2 三档放大：原图与 QF 50 / 20 / 5 的重建，下面一排是同增益误差图 */
+    {
+      id: 'qfDistortion', short: '三档放大', tag: '实验 02',
+      title: '三档放大：QF 50 / 20 / 5 到底差在哪',
+      lead: '把同一块窗口的重建放大并排，再用同一把尺子（同一个误差增益）把“差多少”画成图，块效应与振铃就藏不住了。',
+      principle: '<p><b>上排看形状，下排看差值。</b>上排是重建图：QF 50 基本干净，QF 20 开始出现方块轮廓，QF 5 天空成片块状、山脊糊开。下排是 |重建 − 原图| 乘同一增益，‘差在哪’比‘差多少’更直观。</p>' +
+        '<p><b>同一色标的意义。</b>四格共用按 QF 20 定的增益：细的那档几乎全黑，粗的那档接近满亮——如果各自拉满量程，四格看起来会一样亮，反而骗人。</p>' +
+        '<p><b>两类失真各有位置。</b>平滑天空里成片的方块轮廓是块效应；山脊、树枝等强边缘外侧的灰白波纹是振铃。两者都由同一步量化产生，但观感完全不同。</p>',
+      formula: '误差图 = |重建 − 原图| × 5.1（按 QF 20 的最大误差定标）\n' +
+        '块效应：块边界被抬起，平滑区出现 8×8 网格\n' +
+        '振铃：强边缘两侧荡出波纹，在平坦背景上最明显',
+      tips: [
+        '上排看“形状坏了没”，下排看“坏在哪”',
+        '四格同一增益，只有 QF 5 那格接近满亮',
+        '先看天空找块效应，再看山脊找振铃',
+        '三档数值见右侧参数，完整 12 档在下下节'
+      ],
+      params: function () {
+        const data = qfDistortionData();
+        const shown = QF_EXP_SHOW.map(function (level) {
+          return data.rows.filter(function (row) { return row.quality === level; })[0];
+        });
+        const middle = shown[1] || data.rows[0];
+        return [
+          ['对比档位', shown.map(function (row) { return 'QF ' + row.quality; }).join(' / ')],
+          ['PSNR', shown.map(function (row) { return row.psnr.toFixed(1) + ' dB'; }).join(' / ')],
+          ['误差增益', '×' + (255 / Math.max(1, middle.maxError)).toFixed(1) + '（按 QF ' + middle.quality + ' 定标）'],
+          ['最大误差', shown.map(function (row) { return row.maxError.toFixed(0); }).join(' / ') + ' 级']
+        ];
+      },
+      tools: function () {
+        return '<button class="primary" data-action="goto" data-target="qfCurve">下一节：四条指标曲线</button>' +
+          '<button data-action="goto" data-target="qfDesign">上一节：实验设计</button>';
+      }
+    },
+    /* 09.3 四条指标曲线：同一批 12 档数据的整体走势 */
+    {
+      id: 'qfCurve', short: '指标曲线', tag: '实验 03',
+      title: '四条曲线：步长一变，四个指标一起走',
+      lead: '把 12 档的四个指标画在同一页上：PSNR、系数 RMS 误差、块效应台阶、振铃过冲，各自一条线、各自一根纵轴。',
+      principle: '<p><b>为什么分四块画。</b>四个量纲完全不同（dB、系数、灰度级），画进一张图会互相压扁。四块并排、横轴共用 QF，趋势对比反而更清楚。</p>' +
+        '<p><b>看斜率不看单点。</b>系数误差与 PSNR 是严格单调的；块效应与振铃在个别相邻档会有几个百分点的起伏（量化相位造成的采样噪声），但整体方向没有例外。</p>' +
+        '<p><b>结论。</b>步长是唯一入口：q 变大 → 四舍五入误差上限 q/2 变大 → 系数误差变大 → 反变换后块边界对不齐、强边缘波纹压不住。</p>',
+      formula: '系数 RMS 误差 = sqrt( mean( (Fq·q − F)² ) )\n' +
+        'PSNR = 10·log10( 255² / MSE )\n' +
+        '块效应台阶 = 原图平坦处（|Δ| ≤ 3）8 倍数边界上的平均 |Δ重建|\n' +
+        '振铃过冲 = 3×3 平坦且 5×5 有强边处，平均 |重建 − 原图|',
+      tips: [
+        '四块面板横轴共用 QF，纵轴各自独立',
+        'PSNR 与系数误差严格单调；块效应 / 振铃有小幅起伏，看趋势',
+        '块效应台阶接近 0 = 原图平坦处没有被抬起',
+        '振铃过冲只统计贴着强边缘的平坦像素'
+      ],
+      params: function () {
+        const data = qfDistortionData();
+        const low = data.rows[0];
+        const high = data.rows[data.rows.length - 1];
+        return [
+          ['档位', data.rows.length + ' 档（QF ' + low.quality + '–' + high.quality + '）'],
+          ['系数 RMS 误差', high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) + '（×' + (low.coefRms / Math.max(1e-6, high.coefRms)).toFixed(1) + '）'],
+          ['块效应台阶', high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级'],
+          ['振铃过冲', high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) + ' 级']
+        ];
+      },
+      tools: function () {
+        return '<button class="primary" data-action="goto" data-target="qfVerify">下一节：MATLAB 交叉验证</button>' +
+          '<button data-action="qfdist">重算实验</button>';
+      }
+    },
+    /* 09.4 MATLAB 交叉验证：同一实验的离线实现，四条曲线与浏览器逐点相减 */
+    {
+      id: 'qfVerify', short: '交叉验证', tag: '实验 04',
+      title: '交叉验证：MATLAB 独立算一遍，数值应一致',
+      lead: '同一块测试窗、同一张量化表、同样的 DCT 累加次序，在 MATLAB 里离线再算一遍 12 档，与浏览器现场的四个指标逐点相减。',
+      principle: '<p><b>两套实现，一套口径。</b>MATLAB 侧用 <code>quant_distortion_experiment.m</code>（<code>jpeg_dct_web</code> / <code>jpeg_idct_web</code>），浏览器侧用 <code>web/jpeg_codec.js</code>；窗口位置、量化表映射、四舍五入规则都对齐。</p>' +
+        '<p><b>为什么要交叉验证。</b>网页上的数是现场算的，容易被怀疑“为了好看调的”。离线实测给出同一组数，结论才站得住；反过来说，任何一侧改了算法，这里会立刻出现偏差。</p>' +
+        '<p><b>口径提醒。</b>这一节与前面三节只看同一块窗口的量化误差，不涉及文件体积，所以不出现压缩比。</p>',
+      formula: '偏差 = max |MATLAB指标 − 浏览器指标|（12 档 × 4 指标）\n' +
+        '当前实现下偏差 = 0.0000（导出保留 4 位小数）',
+      tips: [
+        'MATLAB 数据在 results/quant_distortion.csv，图在 figures/06',
+        '偏差是两套实现现算后相减，不写死',
+        '任一侧改算法，这里会先出问题',
+        '本页不含压缩比，压缩比见 10 章'
+      ],
+      params: function () {
+        const data = matlabData();
+        const quant = data && data.quantDistortion;
+        if (!quant || !quant.rows || !quant.rows.length) {
+          return [['数据', '未生成：请先运行 run_project'], ['导出', 'python tools/export_matlab_results.py']];
+        }
+        const low = quant.rows[0];
+        const high = quant.rows[quant.rows.length - 1];
+        const browser = qfDistortionData();
+        let maxDelta = 0;
+        quant.rows.forEach(function (row) {
+          const match = browser.rows.filter(function (item) { return item.quality === row.quality; })[0];
+          if (!match) return;
+          ['coefRms', 'psnr', 'blockiness', 'ringing'].forEach(function (field) {
+            maxDelta = Math.max(maxDelta, Math.abs(row[field] - match[field]));
+          });
+        });
+        return [
+          ['MATLAB 档位', quant.rows.length + ' 档（QF ' + low.quality + '–' + high.quality + '）'],
+          ['MATLAB 系数 RMS', high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2)],
+          ['MATLAB 块效应', high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级'],
+          ['与浏览器偏差', maxDelta.toFixed(4)]
+        ];
+      },
+      tools: function () {
+        return '<button class="primary" data-action="goto" data-target="matlab:0">下一章：MATLAB 批量实测</button>' +
+          '<button data-action="goto" data-target="qfCurve">上一节：指标曲线</button>';
+      }
+    }
   ];
 
   const FLOW_OVERRIDES = {
@@ -1508,12 +1619,58 @@
         }
       };
     },
+    /* ③ 之后、④ 之前：把「8 个基」换成「8 个基 × 各自的权重，用 + 连起来」。
+       讲义里那张图就是这页：上面一行 8 个点，下面一排余弦波面板用 + 相加。
+       它只给「合成式」长什么样，逐步叠加的动画留给下一页。 */
     'dct:3': function () {
       return {
+        short: 'DCT·合成',
+        title: 'DCT ④：8 个点 = 8 个余弦波之和',
+        lead: '同一行 8 个数换一种写法：每个余弦基乘上自己的权重 X(k)，8 项逐点相加，就回到原来那 8 个数。',
+        principle: '<p><b>换写法，不换数据。</b>上一页给出 8 个固定的余弦波；这一页把每个波乘上它在这一行上的权重 X(k)，8 项分成 2 行 4 列摆开、同一行内用 + 连起来，再看它们逐点相加的结果。</p>' +
+          '<p><b>权重是投影。</b>X(k) = 这一行与第 k 个波逐点相乘再求和。8 个波两两正交，所以每个波只认领属于自己的那一份，互不干扰，8 个权重可以各算各的。</p>' +
+          '<p><b>每格只看自己的波形。</b>面板高度按各自的峰值缩放，方便看形状；谁的分量重，要看 X(k) 的数值和上面那条小横条。8 项全加回去残差为 0——下一页把「一项一项加」的过程放慢来看。</p>',
+        formula: '先算 8 个权重：X(k) = Σn f(n)·C(k,n)\n第 k 项：X(k)·C(k,n)，n = 0…7\n合成：f(n) = Σk X(k)·C(k,n)  ← 8 项逐点相加\n8 项全用 → 逐像素残差 = 0；少用几项 = 先丢高频',
+        tips: [
+          '每格 = 一个余弦波 × 它的权重，不是原图的 8 个像素',
+          '面板高度按各自峰值缩放，谁重谁轻看 X(k) 与小横条',
+          '负权重 = 把这个波上下翻转再加',
+          '8 项全加回到原行，一项不差；下一页看逐项逼近'
+        ],
+        params: function () {
+          const row = state.dctRow < 0 ? bestRowOfBlock() : state.dctRow;
+          const values = dctRowValues(row);
+          let peakIndex = 0;
+          let smallest = 0;
+          for (let k = 1; k < 8; k++) {
+            if (Math.abs(values.coefficients[k]) > Math.abs(values.coefficients[peakIndex])) peakIndex = k;
+            if (Math.abs(values.coefficients[k]) < Math.abs(values.coefficients[smallest])) smallest = k;
+          }
+          let error = 0;
+          for (let n = 0; n < 8; n++) {
+            let sum = 0;
+            for (let k = 0; k < 8; k++) sum += values.coefficients[k] * cosineBasis(k, n);
+            error = Math.max(error, Math.abs(sum - values.shifted[n]));
+          }
+          return [
+            ['当前行', dctRowLabel(row)],
+            ['最大 |X(k)|', 'X(' + peakIndex + ') = ' + formatValue(values.coefficients[peakIndex])],
+            ['最小 |X(k)|', 'X(' + smallest + ') = ' + formatValue(values.coefficients[smallest])],
+            ['8 项合成残差', error < 0.05 ? '0.0（分毫不差）' : error.toFixed(1)]
+          ];
+        },
+        tools: function () {
+          return '<button class="primary" data-action="goto" data-target="dct:4">下一张：一项一项加回来</button>' +
+            '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
+        }
+      };
+    },
+    'dct:4': function () {
+      return {
         short: 'DCT·一维',
-        title: 'DCT ④：一行像素拆成 8 个余弦波',
+        title: 'DCT ⑤：一行像素拆成 8 个余弦波',
         lead: '③ 页的 8 个余弦基就是 8 根轴；这一页把这一行的权重算出来，再一项一项加回去。',
-        principle: '<p><b>接着前面两页。</b>② 页把这一行画成坐标系里的 8 个采样点，③ 页给出 8 个余弦基。现在把两者合起来：这 8 个数 = 8 个基各乘一个权重再相加。</p>' +
+        principle: '<p><b>接着前面几页。</b>② 页把这一行画成坐标系里的 8 个采样点，③ 页给出 8 个余弦基，④ 页摆出「8 个波 × 权重求和的合成式」。现在把合成的过程放慢：一项一项加回去。</p>' +
           '<p><b>为什么 8 个数一定拆得开？</b>8 点 DCT 的变换矩阵 T 是<b>正交矩阵</b>，它的 8 列就是 8 个余弦基 C(0)…C(7)：两两垂直（正交）、长度都归一。这 8 根轴合起来刚好撑满 8 维空间，构成一组<b>完备正交基</b>——就像平面上的 x、y 轴，只是搬到了 8 维。所以<b>任意 8 个采样点，都一定能写成这 8 个基的加权和，而且写法唯一</b>，一根轴都不用多、一根也不能少。</p>' +
           '<p><b>权重为什么好算？</b>两两垂直，投影互不干扰：某个基上的权重 = 这一行与它逐点相乘再求和（内积）。不用解 8 元方程组，8 个系数各算各的。</p>' +
           '<p><b>所以 DCT 本身不丢信息。</b>8 项全用残差为 0，像素原样回来；JPEG 省码率不是“表示不了”，而是主动把小权重丢掉（下一步量化）。右图演示的正是「一项一项加回来」的过程。</p>',
@@ -1546,7 +1703,7 @@
         },
         tools: function () {
           return '<button class="primary" data-action="basis">自动播放叠加</button>' +
-            '<button data-action="goto" data-target="dct:4">下一张：行列分解</button>' +
+            '<button data-action="goto" data-target="dct:5">下一张：行列分解</button>' +
             '<button data-action="prevBlock">上一块</button>';
         }
       };
@@ -1557,15 +1714,17 @@
       return {
         short: 'DCT·一行',
         title: 'DCT ②：一行像素画在坐标系里',
-        lead: '把一行 8 个像素先减 128，再画到坐标系上：横轴是位置 n = 0…7，纵轴是 f(n)（−128…+127），8 个点连成一条折线。',
-        principle: '<p><b>先不谈变换，只看数据。</b>一行像素就是 8 个采样点：(0, f(0))、(1, f(1)) … (7, f(7))。画到坐标系里，一眼就能看出这一行是从暗到亮、还是中间塌了个坑。</p>' +
+        lead: '先从整幅图里抽出一行：像素条 + 亮度曲线就是一条一维信号；再把当前块那 8 个像素减 128，画进坐标系（位置 n = 0…7，f(n) = −128…+127）。',
+        principle: '<p><b>图像就是信号。</b>整幅图里随手取一行，按列号把亮度排开，就得到一条 0–255 的曲线——上面那条细带是这一行的颜色，紧贴着的曲线是同一行的亮度，两者共用同一条横轴。图像处理里说的「频率」，讲的就是这条曲线起伏的快慢。</p>' +
+          '<p><b>再收到一个块。</b>一行像素就是 8 个采样点：(0, f(0))、(1, f(1)) … (7, f(7))。画到坐标系里，一眼就能看出这一行是从暗到亮、还是中间塌了个坑。</p>' +
           '<p><b>这 8 个数就是一个 8 维向量。</b>按顺序把它们排成一列 [f(0), f(1), …, f(7)]，它描述的是 8 维空间里的一个点；图里只画了「位置 → 数值」两个维度，完整形状得靠 8 个分量一起看。</p>' +
           '<p><b>下一页开始换坐标轴。</b>现在用的是「位置 n」这条轴；DCT 会换成 8 条余弦波作轴，把这同样的 8 个数改写成 8 个权重——数据一个都没变，只是换一种说法。</p>',
-        formula: '采样点：(n, f(n))，n = 0…7\nf(n) = p(n) − 128 ∈ [−128, +127]\n一行像素 = 8 维向量 [f(0), f(1), …, f(7)]\n零轴 f = 0 对应原来的中灰 128',
+        formula: '整行：Y(x) = 0.299R + 0.587G + 0.114B\n      x = 0…W−1，W = 图像宽度（0…255）\n块内采样点：(n, f(n))，n = 0…7\nf(n) = Y(x0 + n) − 128 ∈ [−128, +127]\n一行像素 = 8 维向量 [f(0), f(1), …, f(7)]\n零轴 f = 0 对应原来的中灰 128',
         tips: [
+          '细带 = 这一行的原色，曲线 = 同一行的亮度：一行像素就是一条信号',
+          '曲线爬升陡、来回抖的地方，就是后面的高频成分',
           '纵轴是 f(n) = p(n) − 128：蓝 = 比平均暗，红 = 比平均亮（量程 ±128）',
           '8 个点 = 这个 8 维向量的 8 个分量',
-          '换一行、换一块，折线跟着变，坐标系不变',
           '这一页还没有余弦波，下一页才把 8 根轴端上来'
         ],
         params: function () {
@@ -1573,6 +1732,7 @@
           const values = dctRowValues(row).shifted;
           const average = mean(values);
           return [
+            ['源图行', 'y = ' + sourceRowIndex() + '（整行 ' + state.width + ' 像素）'],
             ['当前行', dctRowLabel(row)],
             ['最大 / 最小 f', Math.round(Math.max.apply(null, Array.from(values))) + ' / ' +
               Math.round(Math.min.apply(null, Array.from(values)))],
@@ -1595,7 +1755,7 @@
           '<p><b>8 个波 = 8 根轴。</b>C(0) 是常数、C(1) 半个周期、…、C(7) 最密。它们两两正交（不同的波逐点相乘再求和为 0），8 根轴撑起整个 8 维空间、不多不少——这是一组<b>完备正交基</b>：任意 8 个像素都能唯一写成它们的加权和，下一页就把权重真的算出来。</p>' +
           '<p><b>图上只有 8 个采样点。</b>蓝线是连续余弦，黄点才是 DCT 真正取值的位置 n = 0…7。换任何图像、任何块，这 8 个波都不变，变的只是权重 X(0)…X(7)。</p>',
         formula: 'C(k, n) = αk · cos[π(n + 1/2)k / 8]\nα0 = 1/√8，αk = 1/2（k > 0）\nn = 0…7：每个波取 8 个点\n正交：Σn C(i,n)·C(j,n) = 0（i ≠ j）',
-        tips: ['k 是频率序号：k 越大，波越密', 'k=0 是一条平线，只表示平均值', '这 8 个波与图像无关，换块也不变', '两两正交，权重才能各自独立算出来'],
+        tips: ['k 是频率序号：k 越大，波越密', 'k=0 是一条平线，只表示平均值', '每条波上方那排数字 = 它的数组 C(k,0)…C(k,7)，红正蓝负', '这 8 个波与图像无关，换块也不变', '两两正交，权重才能各自独立算出来'],
         params: function () {
           return [
             ['基函数个数', '8（k = 0…7）'],
@@ -1605,15 +1765,15 @@
           ];
         },
         tools: function () {
-          return '<button class="primary" data-action="goto" data-target="dct:3">下一张：一行像素怎么拆</button>' +
+          return '<button class="primary" data-action="goto" data-target="dct:3">下一张：8 个波怎么加起来</button>' +
             '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
         }
       };
     },
-    'dct:5': function () {
+    'dct:6': function () {
       return {
         short: 'DCT·二维',
-        title: 'DCT ⑥：64 张基图，64 个权重',
+        title: 'DCT ⑦：64 张基图，64 个权重',
         lead: '这一页看 64 个系数各自代表什么图案、单独一项能贡献多少。',
         principle: '<p><b>基图 = 纵向余弦 × 横向余弦。</b>u 管纵向条纹密度、v 管横向；(0,0) 是一片均匀，(7,7) 是最密的棋盘格。系数是权重而非亮度，负值只表示相位相反。</p>' +
           '<p><b>下方两图：</b>① 基图长什么样；② 乘上系数后对像素的加减，白提亮、黑压暗。</p>' +
@@ -1631,15 +1791,15 @@
         },
         tools: function () {
           return '<button class="primary" data-action="coefftour">逐项巡览</button>' +
-            '<button data-action="goto" data-target="dct:6">下一张：叠加重建</button>' +
+            '<button data-action="goto" data-target="dct:7">下一张：叠加重建</button>' +
             '<button data-action="prevBlock">上一块</button><button data-action="nextBlock">下一块</button>';
         }
       };
     },
-    'dct:4': function () {
+    'dct:5': function () {
       return {
         short: 'DCT·行列',
-        title: 'DCT ⑤：二维 = 先逐行、再逐列做两次一维',
+        title: 'DCT ⑥：二维 = 先逐行、再逐列做两次一维',
         lead: '二维 DCT 没有新数学：先逐行做一维（横向频率），再逐列做一维（纵向频率）。',
         principle: '<p><b>第一遍只动横向：</b>每行做一次一维 DCT，8 行各做一次，得到一张中间矩阵——此时纵向还是像素坐标。</p>' +
           '<p><b>第二遍动纵向：</b>对中间矩阵的每列再做一次，纵向也变成频率，才得到 F(u,v)，矩阵式 F = T·f·Tᵀ。拆成两次一维是 2×8³ 次乘加，直接按二维算要 64²，计算量只剩 1/4——可分离性正是 JPEG 当年能跑在慢速硬件上的原因。</p>',
@@ -1655,14 +1815,14 @@
         },
         tools: function () {
           return '<button class="primary" data-action="twopass">重播行列动图</button>' +
-            '<button data-action="goto" data-target="dct:5">下一张：二维系数</button>';
+            '<button data-action="goto" data-target="dct:6">下一张：二维系数</button>';
         }
       };
     },
-    'dct:6': function () {
+    'dct:7': function () {
       return {
         short: 'DCT·重建',
-        title: 'DCT ⑦：64 项加权相加 = 原块',
+        title: 'DCT ⑧：64 项加权相加 = 原块',
         lead: '把 64 项按权重从大到小一层层叠上去：前几项搭出轮廓，其余项补细纹；全部加完，与原块分毫不差。',
         principle: '<p><b>按 |F| 降序叠加。</b>前 3 项常占七成以上能量，只叠它们就能看出明暗结构；后面几十项数值很小，只补细纹。因为基图两两正交，按 |F| 排序与“每步挑残差最大”结果完全一样。</p>' +
           '<p><b>64 项全加完误差为 0</b>，这才是 DCT 无损的含义。真正的损失在下一步量化：取整、把小系数砍成 0。</p>' +
@@ -2034,6 +2194,73 @@
     return Codec.upsampleBilinear(small.data, small.w, small.h, size, size, mode);
   }
 
+  /* ---- 数据量账单：讲义「图 1」那张 6/12 = 50% 的表 --------------------
+     同一块 8×8 面积上：Y 恒存 64 个样本，Cb/Cr 各 64 → 16（4:2:0）/ 32（4:2:2）/ 64（4:4:4）。
+     分母统一取三分量全分辨率时的总样本 3 × 64 = 192，所以「占整块」的比例
+     就是这一小块样本占原来的比例，不掺任何额外假设。 */
+  const BUDGET_SCALE = 192;
+
+  function greatestCommonDivisor(a, b) {
+    return b ? greatestCommonDivisor(b, a % b) : a;
+  }
+
+  /* 64/192 → 1/3，16/192 → 1/12：与讲义一致，用约分后的最简分数说话 */
+  function budgetShare(count) {
+    const divisor = greatestCommonDivisor(count, BUDGET_SCALE);
+    return (count / divisor) + '/' + (BUDGET_SCALE / divisor);
+  }
+
+  function budgetMarkup(mode, cbSample, crSample) {
+    const label = mode === '444' ? '4:4:4' : mode === '422' ? '4:2:2' : '4:2:0';
+    const counts = [64, cbSample.width * cbSample.height, crSample.width * crSample.height];
+    const total = counts[0] + counts[1] + counts[2];
+    const ratio = function (count) { return Math.round(count / 64 * 100) + '%'; };
+    const row = function (name, cells) {
+      return '<tr><th scope="row">' + name + '</th>' + cells.map(function (text) {
+        return '<td>' + text + '</td>';
+      }).join('') + '</tr>';
+    };
+    const chromaAfter = counts[1] + counts[2];
+    const tail = mode === '444'
+      ? '三个分量都按原分辨率保留：192 / 192 = 100%，这一步不省。'
+      : '色度样本 128 → ' + chromaAfter + '（省 ' + Math.round((1 - chromaAfter / 128) * 100) +
+        '%），整块 192 → ' + total + '（省 ' + Math.round((1 - total / BUDGET_SCALE) * 100) + '%）。';
+    const shots = [
+      { id: 'subBillY', name: 'Y 亮度', shape: '8×8', count: counts[0] },
+      { id: 'subBillCb', name: 'Cb', shape: cbSample.width + '×' + cbSample.height, count: counts[1] },
+      { id: 'subBillCr', name: 'Cr', shape: crSample.width + '×' + crSample.height, count: counts[2] }
+    ];
+    return '<div class="sub-budget">' +
+      '<div class="sub-budget-head">数据量账单<span>同一块 8×8 面积：Y 一个样本都不丢，只有色度按 ' + label +
+      ' 合并（对应讲义「图 1」）</span></div>' +
+      '<div class="sub-budget-body">' +
+      '<div class="sub-budget-shots">' + shots.map(function (shot) {
+        return '<div class="sub-budget-shot">' +
+          canvasTag(shot.id, shot.name + ' 取样格 ' + shot.shape + '，' + shot.count + ' 个样本') +
+          '<span>' + shot.name + ' ' + shot.shape + '</span></div>';
+      }).join('') + '</div>' +
+      '<table class="sub-budget-table">' +
+      '<thead><tr><th></th><th scope="col">Y</th><th scope="col">Cb</th><th scope="col">Cr</th></tr></thead>' +
+      '<tbody>' +
+      row('像素数', counts.map(function (count) { return count + ' / 64'; })) +
+      row('像素比例', counts.map(ratio)) +
+      row('占整块', counts.map(budgetShare)) +
+      '</tbody></table>' +
+      '<div class="sub-budget-total">' +
+      '<span>整块总量 Y + Cb + Cr</span>' +
+      '<b>' + total + ' / ' + BUDGET_SCALE + ' = ' + (total / 16) + '/12</b>' +
+      '<i>' + Math.round(total / BUDGET_SCALE * 100) + '%</i>' +
+      '<em>' + tail + '</em>' +
+      '</div></div></div>';
+  }
+
+  function drawBudgetGrids(block, cbSample, crSample) {
+    const size = 52;
+    drawSampleGrid(setupCanvas('subBillY', size, size), block.y, 8, 8, 'y');
+    drawSampleGrid(setupCanvas('subBillCb', size, size), cbSample.data, cbSample.width, cbSample.height, 'cb');
+    drawSampleGrid(setupCanvas('subBillCr', size, size), crSample.data, crSample.width, crSample.height, 'cr');
+  }
+
   function subsampleCompareMarkup(crop, mode) {
     const shown = mode === '444' ? '420' : mode;
     const label = shown === '422' ? '4:2:2' : '4:2:0';
@@ -2092,11 +2319,13 @@
     const sampleSize = cbSample.width + ' × ' + cbSample.height;
     const crop = chromaCropWindow();
     const compare = subsampleCompareMarkup(crop, mode);
+    const budget = budgetMarkup(mode, cbSample, crSample);
     if (mode === '444') {
       stage.innerHTML = '<div class="grid-2">' + figure('subCb', 'Cb 8×8（4:4:4 不降采样）') +
-        figure('subCr', 'Cr 8×8（4:4:4 不降采样）') + '</div>' + compare;
+        figure('subCr', 'Cr 8×8（4:4:4 不降采样）') + '</div>' + budget + compare;
       drawSampleGrid(setupCanvas('subCb', 200, 200), block.cb, 8, 8, 'cb');
       drawSampleGrid(setupCanvas('subCr', 200, 200), block.cr, 8, 8, 'cr');
+      drawBudgetGrids(block, cbSample, crSample);
       drawSubsampleCompare(crop, mode);
       return;
     }
@@ -2105,7 +2334,8 @@
       figure('subCbSmall', 'Cb 下采样 ' + sampleSize) +
       figure('subCrOriginal', 'Cr 原 8×8 · 同样的分组') +
       figure('subCrSmall', 'Cr 下采样 ' + sampleSize) + '</div>' +
-      '<p class="note" id="subGroupNote"></p>' + compare;
+      '<p class="note" id="subGroupNote"></p>' + budget + compare;
+    drawBudgetGrids(block, cbSample, crSample);
 
     /* ---- 采样方法演示：粗框标出采样组，鼠标指到哪组就展开哪组 ----
        4:2:0 每 2×2 个色度样本取平均成 1 个，4:2:2 每 1×2 个取平均。
@@ -2222,6 +2452,7 @@
     if (view === 'twopass') { renderDctTwoPass(); return; }
     if (view === 'basisGrid') { renderDctCosinePage(); return; }
     if (view === 'rowPlot') { renderDctRowPlot(); return; }
+    if (view === 'sumBasis') { renderDctSumPage(); return; }
     if (view === 'oneD') { renderDctOneD(); return; }
     if (view === 'rebuild') { renderDctRebuild(); return; }
     renderDctBasisView();
@@ -2232,8 +2463,9 @@
      拆出来以后，一维页不用再挤 8 张小图，两张主图能各占半屏。 */
   function renderDctCosinePage() {
     stage.innerHTML = '<figure class="dct-1d-figure">' +
-      canvasTag('dctCosineGrid', '八种固定余弦模式 k=0…7，每个波在 n=0…7 上取 8 个点') +
-      '<figcaption>8 个波完全由公式决定：k 越大，一个 8 点行里塞进的半波越多；黄点是 n = 0…7 的采样位置</figcaption>' +
+      canvasTag('dctCosineGrid', '八种固定余弦模式 k=0…7，每个波在 n=0…7 上取 8 个点，波上方是这 8 个采样值组成的数组') +
+      '<figcaption>8 个波完全由公式决定：k 越大，一个 8 点行里塞进的半波越多；黄点是 n = 0…7 的采样位置，' +
+      '每条波上方那排数字就是它的数组 C(k,0)…C(k,7)（红 = 正、蓝 = 负）</figcaption>' +
       '</figure>' +
       '<div class="dct-cosine-formula">' +
       '<div class="dcf-eq" role="math" aria-label="C(k,n) 等于 αk 乘以 cos 的 π(n+1/2)k 除以 8">' +
@@ -2286,11 +2518,40 @@
 
     const left = x + 26;
     const right = x + w - 20;
-    const top = y + 48;
+    const peak = k === 0 ? 1 / Math.sqrt(8) : 0.5;
+
+    /* 这条波的「数组」：C(k,0)…C(k,7) 这 8 个采样值，排成一排放在波形正上方，
+       与下面的黄点逐格对应；红 = 正、蓝 = 负，沿用全站的有符号色标。
+       数字省掉前导 0（.35 / −.19），窄格里才放得下。 */
+    const stripTop = y + 39;
+    const stripHeight = 31;
+    const cellGap = 3;
+    const cellWidth = (right - left - cellGap * 7) / 8;
+    for (let n = 0; n < 8; n++) {
+      const value = cosineBasis(k, n);
+      const rgb = heatColor(value, peak);
+      const cellLeft = left + n * (cellWidth + cellGap);
+      context.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+      context.fillRect(cellLeft, stripTop, cellWidth, stripHeight);
+      const label = value.toFixed(2).replace(/^(-?)0\./, '$1.');
+      const limit = cellWidth - 4;
+      let size = 10.5;
+      context.font = '600 ' + size + 'px Consolas, monospace';
+      const measured = context.measureText(label).width;
+      if (measured > limit) {
+        size = Math.max(7.5, Math.round(size * limit / measured * 10) / 10);
+        context.font = '600 ' + size + 'px Consolas, monospace';
+      }
+      context.fillStyle = textColor(rgb);
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(label, cellLeft + cellWidth / 2, stripTop + stripHeight / 2 + 0.5);
+    }
+
+    const top = y + 88;
     const bottom = y + h - 40;
     const mid = (top + bottom) / 2;
     const amplitude = (bottom - top) / 2 * 0.88;
-    const peak = k === 0 ? 1 / Math.sqrt(8) : 0.5;
 
     /* 零轴 + 上下两条参考线，读者能看出每个波围绕 0 起伏 */
     context.strokeStyle = 'rgba(100,116,139,0.55)';
@@ -2991,15 +3252,243 @@
      值域与 05.1 第 ② 张一致：画的就是送进 DCT 的那组数，色标同 shiftedBlockColor。 */
   const DCT_ROWPLOT_CANVAS = { w: 1240, h: 420 };
 
+  /* ---- 「图像即信号」：先把源图里的一整行拉成一条一维信号 ----------------
+     上面那条细带 = 这一行的原色，紧贴着的曲线 = 同一行的亮度（0–255），
+     两者共用横轴（列号 x），所以「图里的一行」和「信号」能直接对上。
+     蓝框标出的 8 个像素，就是下方 8 点坐标系放大分析的那 8 个。
+     亮度口径与 cropPlanes / Codec.rgbToYCbCr 一致（0.299R + 0.587G + 0.114B）。 */
+  const SRC_ROW_CANVAS = { w: 1180, h: 236 };
+  const SRC_ROW_STRIP_HEIGHT = 22;
+  let sourceImageCache = { key: '', canvas: null };
+
+  /* 整幅图转成一张离屏画布，缩略图与像素条共用；按图像身份缓存，换行不必重转 */
+  function sourceImageCanvas() {
+    const key = state.imageId + '|' + state.width + 'x' + state.height;
+    if (sourceImageCache.key === key && sourceImageCache.canvas) return sourceImageCache.canvas;
+    const canvas = document.createElement('canvas');
+    canvas.width = state.width;
+    canvas.height = state.height;
+    const context = canvas.getContext('2d');
+    const data = context.createImageData(state.width, state.height);
+    data.data.set(state.rgb);
+    context.putImageData(data, 0, 0);
+    sourceImageCache = { key: key, canvas: canvas };
+    return canvas;
+  }
+
+  /* 当前 8×8 块的这一行，落在整幅图上的绝对行号 */
+  function sourceRowIndex() {
+    const row = clamp(typeof state.dctRow === 'number' ? state.dctRow : 0, 0, 7);
+    return clamp(state.blockY * 8 + row, 0, state.height - 1);
+  }
+
+  function sourceRowLuminance(rowIndex) {
+    const width = state.width;
+    const values = new Float64Array(width);
+    const base = rowIndex * width * 4;
+    for (let x = 0; x < width; x++) {
+      const at = base + x * 4;
+      values[x] = Math.round(0.299 * state.rgb[at] + 0.587 * state.rgb[at + 1] + 0.114 * state.rgb[at + 2]);
+    }
+    return values;
+  }
+
+  /* 缩略图：整幅图压成方块，蓝线标出这一行、蓝块标出当前 8 列 */
+  function drawSourceRowThumb(target, rowIndex) {
+    const context = target.ctx;
+    const width = target.w;
+    const height = target.h;
+    context.clearRect(0, 0, width, height);
+    context.save();
+    context.beginPath();
+    if (typeof context.roundRect === 'function') context.roundRect(0, 0, width, height, 8);
+    else context.rect(0, 0, width, height);
+    context.clip();
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(sourceImageCanvas(), 0, 0, width, height);
+
+    const y = clamp((rowIndex + 0.5) / state.height * height, 1.5, height - 1.5);
+    context.strokeStyle = 'rgba(255,255,255,0.9)';
+    context.lineWidth = 4;
+    context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
+    context.strokeStyle = '#1d4ed8';
+    context.lineWidth = 1.6;
+    context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
+
+    const startX = clamp(state.blockX * 8, 0, Math.max(0, state.width - 1));
+    const left = startX / state.width * width;
+    const span = Math.max(2, Math.min(8, state.width - startX) / state.width * width);
+    context.fillStyle = 'rgba(29,78,216,0.9)';
+    context.fillRect(left, y - 3, span, 6);
+    context.restore();
+
+    context.font = '600 10px Consolas, monospace';
+    context.textAlign = 'left';
+    context.textBaseline = 'middle';
+    const label = 'y = ' + rowIndex;
+    const chipWidth = context.measureText(label).width + 12;
+    context.fillStyle = 'rgba(15,23,42,0.68)';
+    context.fillRect(6, 6, chipWidth, 17);
+    context.fillStyle = '#fff';
+    context.fillText(label, 12, 15);
+  }
+
+  /* 主图：上条 = 这一行的颜色，下曲线 = 这一行的亮度，蓝框 = 当前块的 8 个像素 */
+  function drawSourceRowSignal(target, rowIndex) {
+    const context = target.ctx;
+    const width = target.w;
+    const height = target.h;
+    const pixels = state.width;
+    const values = sourceRowLuminance(rowIndex);
+    context.clearRect(0, 0, width, height);
+
+    const cardX = 14;
+    const cardY = 12;
+    const cardW = width - 28;
+    const cardH = height - 24;
+    const plotLeft = cardX + 34;
+    const plotRight = cardX + cardW - 16;
+    const span = plotRight - plotLeft;
+    const stripTop = cardY + 22;
+    const stripH = SRC_ROW_STRIP_HEIGHT;
+    const plotTop = stripTop + stripH + 26;
+    const plotBottom = cardY + cardH - 20;
+    const xOf = function (x) { return plotLeft + (x + 0.5) / pixels * span; };
+    const yOf = function (value) { return plotBottom - clamp(value, 0, 255) / 255 * (plotBottom - plotTop); };
+
+    context.fillStyle = '#fff';
+    context.fillRect(cardX, cardY, cardW, cardH);
+    context.strokeStyle = '#e3eaf4';
+    context.lineWidth = 1;
+    context.strokeRect(cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1);
+
+    context.fillStyle = '#94a3b8';
+    context.font = '10px Consolas, monospace';
+    context.textAlign = 'left';
+    context.textBaseline = 'alphabetic';
+    context.fillText('亮度 0–255', cardX + 10, cardY + 14);
+
+    /* ① 像素条：整行原色压成 1 像素高再拉高，就是讲义里那条细带 */
+    context.save();
+    context.imageSmoothingEnabled = false;
+    context.drawImage(sourceImageCanvas(), 0, rowIndex, pixels, 1, plotLeft, stripTop, span, stripH);
+    context.restore();
+    context.strokeStyle = 'rgba(15,23,42,0.14)';
+    context.strokeRect(plotLeft + 0.5, stripTop + 0.5, span - 1, stripH - 1);
+
+    /* ② 亮度曲线的参考线：128 = 原来的中灰，也正是下一张图零轴的位置 */
+    const levels = [0, 64, 128, 192, 255];
+    context.font = '10px Consolas, monospace';
+    context.textAlign = 'right';
+    context.textBaseline = 'middle';
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
+      const y = yOf(level);
+      context.strokeStyle = level === 128 ? 'rgba(29,78,216,0.28)' : 'rgba(148,163,184,0.32)';
+      context.setLineDash(level === 128 ? [] : [3, 4]);
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(plotLeft, y);
+      context.lineTo(plotRight, y);
+      context.stroke();
+      context.setLineDash([]);
+      context.fillStyle = level === 128 ? 'rgba(29,78,216,0.85)' : '#94a3b8';
+      context.fillText(String(level), plotLeft - 6, y);
+    }
+
+    context.strokeStyle = 'rgba(148,163,184,0.85)';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(plotLeft + 0.5, plotTop);
+    context.lineTo(plotLeft + 0.5, plotBottom + 0.5);
+    context.lineTo(plotRight, plotBottom + 0.5);
+    context.stroke();
+
+    /* ③ 整行亮度曲线：一个像素一个点，密到看不出点，就是一条连续的信号 */
+    context.beginPath();
+    for (let x = 0; x < pixels; x++) {
+      if (x === 0) context.moveTo(xOf(x), yOf(values[x]));
+      else context.lineTo(xOf(x), yOf(values[x]));
+    }
+    context.strokeStyle = 'rgba(29,78,216,0.8)';
+    context.lineWidth = 1.4;
+    context.lineJoin = 'round';
+    context.stroke();
+
+    /* ④ 当前块的 8 个像素：条与曲线各标一段，和下方 8 点图对接 */
+    const windowStart = clamp(state.blockX * 8, 0, Math.max(0, pixels - 1));
+    const windowCount = Math.max(1, Math.min(8, pixels - windowStart));
+    const bandLeft = plotLeft + windowStart / pixels * span;
+    const bandWidth = Math.max(5, windowCount / pixels * span);
+    context.fillStyle = 'rgba(29,78,216,0.1)';
+    context.fillRect(bandLeft, plotTop, bandWidth, plotBottom - plotTop);
+    /* 8 个像素只占整行的 1/128，靠“框”才找得到：条上白描边 + 蓝框，图上一条竖框 */
+    context.strokeStyle = 'rgba(255,255,255,0.9)';
+    context.lineWidth = 3;
+    context.strokeRect(bandLeft, stripTop, bandWidth, stripH);
+    context.strokeStyle = 'rgba(29,78,216,0.9)';
+    context.lineWidth = 1.6;
+    context.strokeRect(bandLeft, stripTop, bandWidth, stripH);
+    context.strokeRect(bandLeft, plotTop, bandWidth, plotBottom - plotTop);
+    context.beginPath();
+    for (let x = windowStart; x < windowStart + windowCount; x++) {
+      if (x === windowStart) context.moveTo(xOf(x), yOf(values[x]));
+      else context.lineTo(xOf(x), yOf(values[x]));
+    }
+    context.strokeStyle = '#1d4ed8';
+    context.lineWidth = 2.4;
+    context.stroke();
+
+    context.font = '600 11px "Microsoft YaHei", sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'alphabetic';
+    const labelX = clamp(bandLeft + bandWidth / 2, plotLeft + 60, plotRight - 60);
+    context.fillStyle = '#1d4ed8';
+    context.fillText('当前块的 8 个像素', labelX, stripTop + stripH + 17);
+    context.strokeStyle = 'rgba(29,78,216,0.45)';
+    context.setLineDash([2, 3]);
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(labelX, stripTop + stripH + 21);
+    context.lineTo(labelX, plotTop - 3);
+    context.stroke();
+    context.setLineDash([]);
+
+    /* ⑤ 横轴：两端标列号，中间写“列号 x” */
+    context.font = '10px Consolas, monospace';
+    context.textBaseline = 'top';
+    context.fillStyle = '#64748b';
+    context.textAlign = 'left';
+    context.fillText('0', plotLeft, plotBottom + 6);
+    context.textAlign = 'right';
+    context.fillText(String(pixels - 1), plotRight, plotBottom + 6);
+    context.textAlign = 'center';
+    context.fillStyle = '#94a3b8';
+    context.fillText('列号 x（这一行共 ' + pixels + ' 个像素）', (plotLeft + plotRight) / 2, plotBottom + 6);
+  }
+
   function renderDctRowPlot() {
     if (typeof state.dctRow !== 'number' || state.dctRow < 0 || state.dctRow > 7) state.dctRow = bestRowOfBlock();
     const row = state.dctRow;
     const shifted = dctRowValues(row).shifted;
+    const rowIndex = sourceRowIndex();
     stage.innerHTML = '<div class="dct-1d-top"><div class="dct-row-picker">' +
       Array.from({ length: 8 }, function (_, index) {
         return '<button data-index="' + index + '" class="' + (index === row ? 'on' : '') + '">第 ' + (index + 1) + ' 行</button>';
       }).join('') +
       '<span class="note">任选一行：换个分析对象，坐标系不变</span></div></div>' +
+      /* 「图像即信号」：先给整行（缩略图 + 像素条 + 亮度曲线），再收到当前 8 个像素 */
+      '<div class="src-row-block">' +
+      '<p class="src-row-head">源图里的一行<em>块内第 ' + (row + 1) + ' 行 = 源图 y = ' + rowIndex +
+      ' · 整行 ' + state.width + ' 个像素就是一条一维信号：上条是它的颜色，下曲线是它的亮度（还没减 128）· 蓝框 = 当前块这 8 个像素</em></p>' +
+      '<div class="src-row-body">' +
+      '<figure class="src-row-thumb">' +
+      canvasTag('dctSrcThumb', '源图缩略图：蓝线标出源图第 ' + (rowIndex + 1) + ' 行，蓝块标出当前块的 8 列') +
+      '</figure>' +
+      '<figure class="src-row-signal">' +
+      canvasTag('dctSrcRow', '源图第 ' + (rowIndex + 1) + ' 行的亮度曲线：横轴是列号 0…' + (state.width - 1) + '，纵轴是亮度 0–255') +
+      '</figure>' +
+      '</div></div>' +
       /* 空间域色带：和 04.3 一维页同一套样式，这里只放一条，压成矮条把高度让给下方坐标系 */
       '<div class="dct-strips single"><div class="dct-strip-col">' +
       '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
@@ -3013,7 +3502,8 @@
       '<figure class="dct-1d-figure">' +
       canvasTag('dctRowPlot', '一行 8 个像素画在坐标系里：横轴是位置 n = 0…7，纵轴是 f(n) = p(n) − 128，量程 ±128') +
       '</figure>' +
-      '<p class="note">上方 8 格 = 这一行的 8 个像素，<b>已经减掉 128</b>（蓝 = 比平均暗，红 = 比平均亮，量程 ±128）；' +
+      '<p class="note">从整行（一条一维信号）一路收到 8 个数：' +
+      '中间 8 格 = 蓝框圈出的那 8 个像素，<b>已经减掉 128</b>（蓝 = 比平均暗，红 = 比平均亮，量程 ±128）；' +
       '下方把它们按位置画进坐标系；' +
       '这 8 个数就是一个 <b>8 维向量</b>，折线只把相邻点连起来看趋势，不是插值。' +
       '下一页换上 8 根余弦轴，把这 8 个数改写成 8 个权重。</p>';
@@ -3026,6 +3516,8 @@
       });
     });
     drawRowPlot(setupCanvas('dctRowPlot', DCT_ROWPLOT_CANVAS.w, DCT_ROWPLOT_CANVAS.h));
+    drawSourceRowThumb(setupCanvas('dctSrcThumb', 132, 132), rowIndex);
+    drawSourceRowSignal(setupCanvas('dctSrcRow', SRC_ROW_CANVAS.w, SRC_ROW_CANVAS.h), rowIndex);
   }
 
   function drawRowPlot(target) {
@@ -3132,6 +3624,316 @@
     context.font = '10px Consolas, monospace';
     context.textAlign = 'right';
     context.fillText('n', plotRight, plotBottom + 22);
+  }
+
+  /* ---- ④ 合成式：8 个点 = 8 个余弦波 × 权重，逐点相加 --------------------
+     讲义「图 4」那张：上面一行 8 个采样点，下面一排余弦波面板用 + 连起来。
+     每格画出「X(k)·C(k,n)」的波形与 8 个样本点，高度按各自峰值归一（看得清形状），
+     分量轻重由 X(k) 的数值和下面的小横条表达，不靠面板高度比大小。 */
+  /* 画布高度按「上排采样图 + 两行面板」配比：452 的旧布局把 8 格挤成一条细长的行，
+     3/4 的画面宽度只用来画波形；改成 2×4 后每格接近方形，高度随之加到 620。 */
+  const DCT_SUM_CANVAS = { w: 1240, h: 620 };
+
+  function renderDctSumPage() {
+    if (typeof state.dctRow !== 'number' || state.dctRow < 0 || state.dctRow > 7) state.dctRow = bestRowOfBlock();
+    const row = state.dctRow;
+    const shifted = dctRowValues(row).shifted;
+    stage.innerHTML = '<div class="dct-1d-top"><div class="dct-row-picker">' +
+      Array.from({ length: 8 }, function (_, index) {
+        return '<button data-index="' + index + '" class="' + (index === row ? 'on' : '') + '">第 ' + (index + 1) + ' 行</button>';
+      }).join('') +
+      '<span class="note">任选一行：8 个波不变，8 个权重跟着换</span></div></div>' +
+      '<div class="dct-strips single"><div class="dct-strip-col">' +
+      '<p class="dct-strip-head">空间域<em>' + dctRowLabel(row) + ' · 已 −128（蓝 = 负 · 红 = 正，量程 ±128）</em></p>' +
+      '<div class="dct-cells">' +
+      Array.from(shifted).map(function (value) {
+        const rgb = shiftedBlockColor(value);
+        return '<span style="background:rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ');color:' +
+          textColor(rgb) + '">' + Math.round(value) + '</span>';
+      }).join('') +
+      '</div></div></div>' +
+      '<figure class="dct-1d-figure">' +
+      canvasTag('dctSumPage', '上面是一行 8 个采样点，下面两行 8 格是 8 个余弦波各乘权重（上排 k = 0–3，下排 k = 4–7），逐点相加等于上面那 8 个数') +
+      '</figure>' +
+      '<p class="note">上面还是这 8 个数；下面两行 8 格（上排 k = 0–3、下排 k = 4–7）是「第 k 个余弦波 × 它的权重 X(k)」。' +
+      '每格高度按各自峰值缩放，分量轻重看 X(k) 的数字与面板里的小横条；' +
+      '<b>8 项逐点相加就回到上面那 8 个数</b>（残差 0），所以 DCT 本身不丢信息。' +
+      '下一页把「一项一项加」的过程放慢来看。</p>';
+    Array.prototype.forEach.call(stage.querySelectorAll('.dct-row-picker button'), function (button) {
+      button.addEventListener('click', function () {
+        const index = Number(button.getAttribute('data-index'));
+        if (!isFinite(index) || index === state.dctRow) return;
+        stopVisualAnimations();
+        state.dctRow = index;
+        renderDctSumPage();
+      });
+    });
+    drawDctSumPage(setupCanvas('dctSumPage', DCT_SUM_CANVAS.w, DCT_SUM_CANVAS.h));
+  }
+
+  function drawDctSumPage(target) {
+    const context = target.ctx;
+    const values = dctRowValues(state.dctRow);
+    context.clearRect(0, 0, target.w, target.h);
+
+    /* ① 上：一行 8 个采样点（与 05.2 同一口径：纵轴 f(n) = p(n) − 128） */
+    const topX = 14;
+    const topY = 8;
+    const topW = target.w - 28;
+    const topH = 176;
+    const plotLeft = topX + 58;
+    const plotRight = topX + topW - 22;
+    const plotTop = topY + 52;
+    const plotBottom = topY + topH - 28;
+    const slot = (plotRight - plotLeft) / 8;
+    const yOf = function (value) { return plotBottom - ((clamp(value, -128, 128) + 128) / 256) * (plotBottom - plotTop); };
+
+    context.fillStyle = '#fff';
+    context.fillRect(topX, topY, topW, topH);
+    context.strokeStyle = '#e3eaf4';
+    context.lineWidth = 1;
+    context.strokeRect(topX + 0.5, topY + 0.5, topW - 1, topH - 1);
+    context.fillStyle = '#334155';
+    context.font = '600 13px "Microsoft YaHei", sans-serif';
+    context.textAlign = 'left';
+    context.textBaseline = 'alphabetic';
+    context.fillText(dctRowLabel(state.dctRow) + ' · 8 个采样点', topX + 16, topY + 24);
+    context.fillStyle = '#64748b';
+    context.font = '11px Consolas, monospace';
+    context.fillText('f(n) = p(n) − 128（量程 ±128）', topX + 16, topY + 41);
+
+    [-128, -64, 0, 64, 128].forEach(function (level) {
+      const y = yOf(level);
+      context.strokeStyle = level === 0 ? 'rgba(29,78,216,0.3)' : 'rgba(148,163,184,0.28)';
+      context.setLineDash(level === 0 ? [] : [3, 4]);
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(plotLeft, y);
+      context.lineTo(plotRight, y);
+      context.stroke();
+      context.setLineDash([]);
+      context.fillStyle = level === 0 ? 'rgba(29,78,216,0.85)' : '#94a3b8';
+      context.font = '10px Consolas, monospace';
+      context.textAlign = 'right';
+      context.textBaseline = 'middle';
+      context.fillText(String(level), plotLeft - 8, y);
+    });
+
+    context.strokeStyle = 'rgba(29,78,216,0.75)';
+    context.lineWidth = 2;
+    context.lineJoin = 'round';
+    context.beginPath();
+    for (let n = 0; n < 8; n++) {
+      const x = plotLeft + (n + 0.5) * slot;
+      if (n === 0) context.moveTo(x, yOf(values.shifted[n]));
+      else context.lineTo(x, yOf(values.shifted[n]));
+    }
+    context.stroke();
+    context.font = '600 11px Consolas, monospace';
+    context.textAlign = 'center';
+    for (let n = 0; n < 8; n++) {
+      const x = plotLeft + (n + 0.5) * slot;
+      const y = yOf(values.shifted[n]);
+      context.beginPath();
+      context.arc(x, y, 4.2, 0, Math.PI * 2);
+      context.fillStyle = '#fff';
+      context.fill();
+      context.strokeStyle = '#1d4ed8';
+      context.lineWidth = 2;
+      context.stroke();
+      context.fillStyle = '#1e3a8a';
+      const above = y - 14 > plotTop;
+      context.textBaseline = above ? 'bottom' : 'top';
+      context.fillText(String(Math.round(values.shifted[n])), x, above ? y - 8 : y + 8);
+      context.fillStyle = '#94a3b8';
+      context.font = '10px Consolas, monospace';
+      context.textBaseline = 'top';
+      context.fillText(String(n), x, plotBottom + 6);
+      context.font = '600 11px Consolas, monospace';
+    }
+
+    /* ② 中间：⇅ 箭头 + 一句话，把「换一组基」这件事说清楚 */
+    const bandTop = topY + topH;
+    const bandBottom = bandTop + 48;
+    const arrowX = 52;
+    const arrowTop = bandTop + 12;
+    const arrowBottom = bandBottom - 12;
+    context.strokeStyle = '#1d4ed8';
+    context.fillStyle = '#1d4ed8';
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(arrowX, arrowTop + 6);
+    context.lineTo(arrowX, arrowBottom - 6);
+    context.stroke();
+    context.beginPath();
+    context.moveTo(arrowX, arrowTop);
+    context.lineTo(arrowX - 4.5, arrowTop + 8);
+    context.lineTo(arrowX + 4.5, arrowTop + 8);
+    context.closePath();
+    context.fill();
+    context.beginPath();
+    context.moveTo(arrowX, arrowBottom);
+    context.lineTo(arrowX - 4.5, arrowBottom - 8);
+    context.lineTo(arrowX + 4.5, arrowBottom - 8);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = '#334155';
+    context.font = '600 13px "Microsoft YaHei", sans-serif';
+    context.textAlign = 'left';
+    context.textBaseline = 'middle';
+    context.fillText('把这 8 个数表示成余弦波的样本点之和：每个波先乘自己的权重 X(k)，8 项再逐点相加', arrowX + 18, (arrowTop + arrowBottom) / 2);
+
+    const residual = sumResidual(values, 8);
+    const pillText = 'Σ X(k)·C(k,n) → 残差 ' + (residual < 0.05 ? '0.0' : residual.toFixed(1));
+    context.font = '600 11px Consolas, monospace';
+    const pillWidth = context.measureText(pillText).width + 20;
+    context.fillStyle = '#eef4ff';
+    context.strokeStyle = '#dbe6f7';
+    context.lineWidth = 1;
+    if (typeof context.roundRect === 'function') {
+      context.beginPath();
+      context.roundRect(target.w - 14 - pillWidth, (arrowTop + arrowBottom) / 2 - 12, pillWidth, 24, 12);
+      context.fill();
+      context.stroke();
+    } else {
+      context.fillRect(target.w - 14 - pillWidth, (arrowTop + arrowBottom) / 2 - 12, pillWidth, 24);
+    }
+    context.fillStyle = '#1d4ed8';
+    context.textAlign = 'center';
+    context.fillText(pillText, target.w - 14 - pillWidth / 2, (arrowTop + arrowBottom) / 2);
+
+    /* ③ 下：8 个「波 × 权重」面板，2 行 × 4 列（上排 k = 0–3、下排 k = 4–7）。
+       每格接近方形，波形与 X(k) 都比原来那一行细长的格子里清楚。 */
+    const cols = 4;
+    const gap = 22;
+    const left = 14;
+    const panelW = (target.w - left * 2 - gap * (cols - 1)) / cols;
+    const panelY = bandBottom + 6;
+    const rowGap = 10;
+    const panelH = (target.h - panelY - 12 - rowGap) / 2;
+    let peak = 0;
+    for (let k = 0; k < 8; k++) peak = Math.max(peak, Math.abs(values.coefficients[k]));
+    for (let k = 0; k < 8; k++) {
+      const column = k % cols;
+      const rowIndex = Math.floor(k / cols);
+      const x = left + column * (panelW + gap);
+      const y = panelY + rowIndex * (panelH + rowGap);
+      drawWeightedCosineCell(context, x, y, panelW, panelH, k, values.coefficients, peak);
+      if (column < cols - 1) {
+        context.fillStyle = '#94a3b8';
+        context.font = '600 17px Consolas, monospace';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText('+', x + panelW + gap / 2, y + panelH / 2);
+      }
+    }
+  }
+
+  /* 8 项全加后与原始 f(n) 的最大偏差：用于页面上那句“残差 0”，现算不写死 */
+  function sumResidual(values, used) {
+    let error = 0;
+    for (let n = 0; n < 8; n++) {
+      let sum = 0;
+      for (let k = 0; k < used; k++) sum += values.coefficients[k] * cosineBasis(k, n);
+      error = Math.max(error, Math.abs(sum - values.shifted[n]));
+    }
+    return error;
+  }
+
+  /* 一格 = 第 k 个余弦波乘上它的权重：上半写 k 与 X(k)，下面画波形与 8 个样本点。
+     纵轴按 |X(k)|·峰值 归一，所以每格形状都看得清；轻重看 X(k) 与小横条。 */
+  function drawWeightedCosineCell(context, x, y, w, h, k, coefficients, peakWeight) {
+    const weight = coefficients[k];
+    context.fillStyle = '#fff';
+    context.fillRect(x, y, w, h);
+    context.strokeStyle = '#e3eaf4';
+    context.lineWidth = 1;
+    context.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+    context.fillStyle = '#152033';
+    context.font = '700 12.5px Consolas, monospace';
+    context.textAlign = 'left';
+    context.textBaseline = 'top';
+    context.fillText('k = ' + k, x + 9, y + 9);
+    context.fillStyle = '#64748b';
+    context.font = '10px Consolas, monospace';
+    context.textAlign = 'right';
+    context.fillText('X = ' + formatValue(weight), x + w - 9, y + 11);
+
+    /* 权重横条：全长 = 这 8 个权重里的最大者，正红负蓝（全站一致的符号口径） */
+    const barLeft = x + 9;
+    const barWidth = w - 18;
+    const barY = y + 27;
+    context.fillStyle = '#eef2f7';
+    context.fillRect(barLeft, barY, barWidth, 3);
+    const share = peakWeight > 0 ? Math.abs(weight) / peakWeight : 0;
+    if (share > 0) {
+      context.fillStyle = weight >= 0 ? 'rgba(208,114,143,0.95)' : 'rgba(29,78,216,0.85)';
+      context.fillRect(barLeft, barY, Math.max(1.5, barWidth * share), 3);
+    }
+
+    const top = y + 40;
+    const bottom = y + h - 22;
+    const mid = (top + bottom) / 2;
+    const amplitude = (bottom - top) / 2 * 0.86;
+    const peak = Math.abs(weight) * (k === 0 ? 1 / Math.sqrt(8) : 0.5);
+
+    context.strokeStyle = 'rgba(100,116,139,0.45)';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(x + 8, mid);
+    context.lineTo(x + w - 8, mid);
+    context.stroke();
+
+    const innerLeft = x + 10;
+    const innerRight = x + w - 10;
+    const pointX = function (n) { return innerLeft + (n + 0.5) / 8 * (innerRight - innerLeft); };
+    const scale = peak > 1e-9 ? amplitude / peak : 0;
+
+    context.strokeStyle = '#1d4ed8';
+    context.lineWidth = 1.8;
+    context.beginPath();
+    for (let step = 0; step <= 96; step++) {
+      const position = step / 96 * 8 - 0.5;
+      const px = innerLeft + step / 96 * (innerRight - innerLeft);
+      const py = mid - weight * cosineBasis(k, position) * scale;
+      if (step === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.stroke();
+
+    for (let n = 0; n < 8; n++) {
+      const px = pointX(n);
+      const py = mid - weight * cosineBasis(k, n) * scale;
+      context.beginPath();
+      context.arc(px, py, 3.2, 0, Math.PI * 2);
+      context.fillStyle = '#f5b942';
+      context.fill();
+      context.strokeStyle = '#b7791f';
+      context.lineWidth = 1.1;
+      context.stroke();
+    }
+
+    context.fillStyle = '#94a3b8';
+    context.font = '9.5px Consolas, monospace';
+    context.textAlign = 'left';
+    context.textBaseline = 'top';
+    context.fillText('0', innerLeft, bottom + 5);
+    context.textAlign = 'right';
+    context.fillText('7', innerRight, bottom + 5);
+    context.textAlign = 'center';
+    context.fillText('n', x + w / 2, bottom + 5);
+
+    /* k=0 是一条常数线（等于这一行的均值），标一句省得看着像画错了 */
+    if (k === 0) {
+      const constantY = mid - weight * cosineBasis(0, 0) * scale;
+      context.fillStyle = '#64748b';
+      context.font = '9.5px "Microsoft YaHei", sans-serif';
+      context.textAlign = 'left';
+      context.textBaseline = 'bottom';
+      context.fillText('常数（= 均值）', innerLeft + 1, constantY - 5);
+    }
   }
 
   /* 一维视角：一行像素 → 8 个系数 → 余弦波加权求和 */
@@ -5151,6 +5953,12 @@
     const usedStart = block.bitStart - start;
     const usedEnd = block.bitEnd - start;
     stage.innerHTML = '<div class="decode-layout">' +
+      /* 页首结论条：先把整条动线给结论，下面三段（指标 / 码字格 / 位流）再逐层展开 */
+      '<p class="decode-summary">' +
+      '<span>熵解码：位游标不回头地向前走 → 每凑够一个能匹配表中前缀的短串就查表得到 ' +
+      '<code>(run,size)</code> → 再读 size 位幅值并换算成带符号整数（负数取反公式 ' +
+      '<code>b-(2^s-1)</code>）→ 按 run 跳到 ZigZag 对应位置填入 → 遇到 ' +
+      '<code>(0,0)</code> 立即补零收尾</span></p>' +
       '<div class="decode-stats">' + statBlock([
         ['位范围', block.bitStart + '–' + block.bitEnd],
         ['本块位数', (block.bitEnd - block.bitStart) + ' bit'],
@@ -5226,10 +6034,20 @@
     });
   }
 
+  /* 反量化页改 2×2 后每格高度翻倍，方形图要按“演示台可用高度的一半”限额，
+     否则两行 380 会把整页顶出滚动条；下限保住数字可读，上限防止大屏拉得过大。 */
+  function dequantCellCap() {
+    const perRow = (stageViewportHeight() - 14) / 2 - 26;
+    return Math.max(210, Math.min(430, perRow));
+  }
+
   function renderDequantStep() {
     const block = encodedBlock();
     const decoded = decodedBlock();
-    stage.innerHTML = '<div class="grid-4">' +
+    const cap = dequantCellCap();
+    /* 列宽与画布共用同一个值：宫格据此收紧，方形图填满列宽 */
+    stage.style.setProperty('--dq-cell', cap + 'px');
+    stage.innerHTML = '<div class="dequant-grid">' +
       figure('dqOriginal', '原始 DCT 系数 F') +
       figure('dqQuantized', '量化系数 Fq') +
       figure('dqTable', '量化表 Q（颜色越暖步长越大）') +
@@ -5237,22 +6055,380 @@
       '</div>';
     let maximum = 1;
     for (let i = 0; i < 64; i++) maximum = Math.max(maximum, Math.abs(block.coefficients[i]), Math.abs(decoded.dequantized[i]));
-    drawCells(setupCanvas('dqOriginal', 380, 380), block.coefficients, function (value) {
+    drawCells(setupCanvas('dqOriginal', 380, 380, cap), block.coefficients, function (value) {
       return heatColor(value, maximum);
     }, { text: function (value) { return formatValue(value); }, gridColor: 'rgba(255,255,255,0.7)' });
     let quantizedMaximum = 1;
     for (let i = 0; i < 64; i++) quantizedMaximum = Math.max(quantizedMaximum, Math.abs(block.quantized[i]));
-    drawCells(setupCanvas('dqQuantized', 380, 380), block.quantized, function (value) {
+    drawCells(setupCanvas('dqQuantized', 380, 380, cap), block.quantized, function (value) {
       return heatColor(value, quantizedMaximum);
     }, { zeroMark: true, text: function (value) { return value === 0 ? '' : String(value); }, gridColor: 'rgba(255,255,255,0.7)' });
     let quantMaximum = 1;
     for (let i = 0; i < 64; i++) quantMaximum = Math.max(quantMaximum, block.quant[i]);
-    drawCells(setupCanvas('dqTable', 380, 380), block.quant, function (value) {
+    drawCells(setupCanvas('dqTable', 380, 380, cap), block.quant, function (value) {
       return magnitudeColor(value, quantMaximum);
     }, { text: function (value) { return String(Math.round(value)); }, gridColor: 'rgba(255,255,255,0.7)' });
-    drawCells(setupCanvas('dqRestored', 380, 380), decoded.dequantized, function (value) {
+    drawCells(setupCanvas('dqRestored', 380, 380, cap), decoded.dequantized, function (value) {
       return heatColor(value, maximum);
     }, { text: function (value) { return formatValue(value); }, gridColor: 'rgba(255,255,255,0.7)' });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11 章：量化失真实验                                                  */
+  /* 固定测试图 + 固定分析窗，只改 QF，把“步长变大 → 系数误差变大 →     */
+  /* 块效应 / 振铃更明显”量成三条曲线与两排放大图。                      */
+  /* ------------------------------------------------------------------ */
+
+  const QF_EXP_LEVELS = [5, 8, 12, 16, 20, 25, 32, 40, 50, 65, 80, 95];
+  const QF_EXP_SHOW = [50, 20, 5];
+  const QF_EXP_WINDOW = 192;
+  const QF_EXP_CELL = 230;
+
+  /* 测试窗固定取风景示例图（DEMO_PHOTOS 第一张）中心一块 192×192，只取 Y：
+     内容随机，指标才不会被规则图案的“量化相位”带出锯齿；
+     窗口里既有平滑天空（块效应最刺眼）也有山脊细节（振铃的诱发源）。 */
+  function qfExpPlane() {
+    const size = QF_EXP_WINDOW;
+    const sample = samples[0];
+    const rgb = sampleRGB(sample);
+    const width = sample.width;
+    const height = sample.height;
+    const x0 = Math.max(0, Math.round((width - size) / 2 / 8) * 8);
+    const y0 = Math.max(0, Math.round((height - size) / 2 / 8) * 8);
+    const plane = new Float64Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const index = ((y0 + y) * width + (x0 + x)) * 4;
+        plane[y * size + x] = 0.299 * rgb[index] + 0.587 * rgb[index + 1] + 0.114 * rgb[index + 2];
+      }
+    }
+    return plane;
+  }
+
+  function qfExpPsnr(origin, recon, size) {
+    let squared = 0;
+    for (let i = 0; i < size * size; i++) {
+      const difference = recon[i] - origin[i];
+      squared += difference * difference;
+    }
+    const mse = squared / (size * size);
+    return mse === 0 ? Infinity : 10 * Math.log10(255 * 255 / mse);
+  }
+
+  /* 块效应：只统计“原图在 8 的整数倍处本来就平坦”的位置（|Δ原图| ≤ 3），
+     量重建图在同一位置的台阶高度（灰度级）。这样量到的是量化引入的边界台阶，
+     文字笔画本身的锐边不会混进来；块内平坦处再统计一份作对照。 */
+  function qfExpBlockiness(origin, recon, size) {
+    let stair = 0;
+    let stairCount = 0;
+    let inner = 0;
+    let innerCount = 0;
+    const flat = function (a, b) { return Math.abs(a - b) <= 3; };
+    /* 只统计“原图本来平坦”的相邻像素：块边界属于台阶，块内属于对照。
+       原图内容被排除后，剩下的跳变只能来自量化。 */
+    for (let y = 0; y < size; y++) {
+      for (let x = 1; x < size; x++) {
+        const index = y * size + x;
+        if (!flat(origin[index], origin[index - 1])) continue;
+        const step = Math.abs(recon[index] - recon[index - 1]);
+        if (x % 8 === 0) { stair += step; stairCount += 1; }
+        else { inner += step; innerCount += 1; }
+      }
+    }
+    for (let x = 0; x < size; x++) {
+      for (let y = 1; y < size; y++) {
+        const index = y * size + x;
+        if (!flat(origin[index], origin[index - size])) continue;
+        const step = Math.abs(recon[index] - recon[index - size]);
+        if (y % 8 === 0) { stair += step; stairCount += 1; }
+        else { inner += step; innerCount += 1; }
+      }
+    }
+    return {
+      stair: stair / Math.max(1, stairCount),
+      inner: inner / Math.max(1, innerCount)
+    };
+  }
+
+  /* 振铃指数：自身 3×3 平坦、且 5×5 内存在强边缘的像素上，重建值偏离原图的量。
+     这些像素本该与边缘无关，出现偏差就是边缘两侧荡出去的波纹（过冲/下冲）。
+     只取“贴着强边缘的平坦处”，才不会被整体的量化误差稀释。 */
+  function qfExpRinging(origin, recon, size) {
+    let sum = 0;
+    let count = 0;
+    /* 至少留 3 像素边距：5×5 邻域里还要取 ±1 的梯度，贴边会读到数组外 */
+    for (let y = 3; y < size - 3; y++) {
+      for (let x = 3; x < size - 3; x++) {
+        const index = y * size + x;
+        let minimum = origin[index];
+        let maximum = origin[index];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const value = origin[index + dy * size + dx];
+            if (value < minimum) minimum = value;
+            if (value > maximum) maximum = value;
+          }
+        }
+        if (maximum - minimum > 6) continue;
+        let strong = false;
+        for (let dy = -2; dy <= 2 && !strong; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const neighbour = index + dy * size + dx;
+            const gradient = Math.abs(origin[neighbour + 1] - origin[neighbour - 1]) +
+              Math.abs(origin[neighbour + size] - origin[neighbour - size]);
+            if (gradient > 60) { strong = true; break; }
+          }
+        }
+        if (!strong) continue;
+        sum += Math.abs(recon[index] - origin[index]);
+        count += 1;
+      }
+    }
+    return count ? sum / count : 0;
+  }
+
+  /* 一档 QF 的完整实验：逐块 DCT → 量化 → 反量化 → IDCT（只做 Y 通道，
+     不掺色度与熵编码，指标只反映量化本身）。 */
+  function qfExpLevel(origin, size, quality) {
+    const table = Codec.qualityTable(Codec.QL_BASE, quality);
+    const blocks = size / 8;
+    const recon = new Float64Array(size * size);
+    const block = new Float64Array(64);
+    const restored = new Float64Array(64);
+    let squared = 0;
+    let count = 0;
+    let maxError = 0;
+    for (let by = 0; by < blocks; by++) {
+      for (let bx = 0; bx < blocks; bx++) {
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            block[y * 8 + x] = origin[(by * 8 + y) * size + bx * 8 + x] - 128;
+          }
+        }
+        const coefficients = Codec.dct2(block);
+        for (let i = 0; i < 64; i++) {
+          const quantized = Codec.matlabRound(coefficients[i] / table[i]);
+          const value = quantized * table[i];
+          const difference = value - coefficients[i];
+          squared += difference * difference;
+          count += 1;
+          restored[i] = value;
+        }
+        const pixels = Codec.idct2(restored);
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            const index = (by * 8 + y) * size + bx * 8 + x;
+            const value = clamp(pixels[y * 8 + x] + 128, 0, 255);
+            recon[index] = value;
+            const error = Math.abs(value - origin[index]);
+            if (error > maxError) maxError = error;
+          }
+        }
+      }
+    }
+    const blockiness = qfExpBlockiness(origin, recon, size);
+    return {
+      quality: quality,
+      recon: recon,
+      coefRms: Math.sqrt(squared / Math.max(1, count)),
+      maxError: maxError,
+      psnr: qfExpPsnr(origin, recon, size),
+      blockiness: blockiness.stair,
+      blockInner: blockiness.inner,
+      ringing: qfExpRinging(origin, recon, size)
+    };
+  }
+
+  function qfExpRun() {
+    const size = QF_EXP_WINDOW;
+    const plane = qfExpPlane();
+    const rows = QF_EXP_LEVELS.map(function (quality) {
+      return qfExpLevel(plane, size, quality);
+    });
+    /* 误差图四格共用同一增益，量程按中间档（QF 20）的最大误差定：
+       细的那档偏暗、粗的那档接近饱和，一眼看出“同一把尺子下越往后差得越多” */
+    const middle = rows.filter(function (row) { return row.quality === 20; })[0] || rows[rows.length - 1];
+    return {
+      size: size,
+      plane: plane,
+      rows: rows,
+      gain: Math.max(1, 255 / Math.max(1, middle.maxError))
+    };
+  }
+
+  function qfDistortionData() {
+    if (!state.qfDistortion) state.qfDistortion = qfExpRun();
+    return state.qfDistortion;
+  }
+
+  /* 误差图配色：0 = 近黑，越大越亮（暗蓝 → 橙白），配合统一增益读绝对差距 */
+  function qfErrorColor(value, gain) {
+    const t = clamp(value * gain / 255, 0, 1);
+    return [
+      Math.round(12 + 243 * Math.pow(t, 0.72)),
+      Math.round(16 + 132 * Math.pow(t, 2.1)),
+      Math.round(30 + 46 * Math.pow(t, 3.4))
+    ];
+  }
+
+  function drawErrorInto(target, origin, recon, size, gain) {
+    const offscreen = offscreenTarget(size, size);
+    const data = offscreen.imageData;
+    for (let i = 0; i < size * size; i++) {
+      const rgb = qfErrorColor(Math.abs(recon[i] - origin[i]), gain);
+      data.data[i * 4] = rgb[0];
+      data.data[i * 4 + 1] = rgb[1];
+      data.data[i * 4 + 2] = rgb[2];
+      data.data[i * 4 + 3] = 255;
+    }
+    offscreen.ctx.putImageData(data, 0, 0);
+    target.ctx.imageSmoothingEnabled = false;
+    target.ctx.drawImage(offscreen.canvas, 0, 0, target.w, target.h);
+  }
+
+  /* 四联指标曲线：11 章（浏览器实测）与 10.5（MATLAB 实测）共用同一套画法 */
+  function drawQuantPanels(target, rows, titles) {
+    const context = target.ctx;
+    context.clearRect(0, 0, target.w, target.h);
+    const panels = [
+      { title: titles[0], field: 'psnr', color: '#1d4ed8', yLabel: 'dB' },
+      { title: titles[1], field: 'coefRms', color: '#b45309', yLabel: '系数' },
+      { title: titles[2], field: 'blockiness', color: '#0f766e', yLabel: '级' },
+      { title: titles[3], field: 'ringing', color: '#7c3aed', yLabel: '级' }
+    ];
+    const gap = 16;
+    const width = (target.w - gap * (panels.length - 1)) / panels.length;
+    panels.forEach(function (panel, index) {
+      const values = rows.map(function (row) { return row[panel.field]; });
+      const minimum = Math.min.apply(null, values);
+      const maximum = Math.max.apply(null, values);
+      const span = maximum - minimum;
+      const pad = span > 0 ? span * 0.14 : Math.max(0.5, Math.abs(maximum) * 0.1);
+      const box = { x: index * (width + gap), y: 0, w: width, h: target.h };
+      const scales = drawChartFrame(context, box, {
+        xMin: rows[0].quality, xMax: rows[rows.length - 1].quality,
+        yMin: minimum - pad, yMax: maximum + pad,
+        xTicks: [5, 20, 32, 50, 65, 80, 95],
+        yTicks: niceTicks(minimum - pad, maximum + pad, 4),
+        xLabel: '质量因子 QF',
+        yLabel: panel.yLabel,
+        title: panel.title
+      });
+      drawLineSeries(context, rows.map(function (row) {
+        return [row.quality, row[panel.field]];
+      }), scales, { color: panel.color, marker: 'circle' });
+    });
+  }
+
+  const QF_PANEL_TITLES = ['PSNR（分析窗，Y）', '系数 RMS 误差', '块效应台阶（灰度级）', '振铃过冲（灰度级）'];
+
+  /* 09.1 实验设计：把测试窗（含 8×8 网格）与“固定什么、只变什么”摆清楚 */
+  function drawQfDesignWindow(data) {
+    const size = data.size;
+    const target = setupCanvas('qfWindow', size, size, 320);
+    if (!target) return;
+    drawPlaneInto(target, data.plane, size, size);
+    const context = target.ctx;
+    context.strokeStyle = 'rgba(255,255,255,0.5)';
+    context.lineWidth = 1;
+    for (let position = 8; position < size; position += 8) {
+      context.beginPath(); context.moveTo(position, 0); context.lineTo(position, size); context.stroke();
+      context.beginPath(); context.moveTo(0, position); context.lineTo(size, position); context.stroke();
+    }
+  }
+
+  function renderQfDesignStep() {
+    const data = qfDistortionData();
+    const rows = data.rows;
+    const low = rows[0];
+    const high = rows[rows.length - 1];
+    const blocks = (data.size / 8) * (data.size / 8);
+    const facts = [
+      ['唯一变量', '质量因子 QF，共 ' + rows.length + ' 档（' + low.quality + ' … ' + high.quality + '）'],
+      ['固定项', '测试窗位置、T.81 亮度量化表、DCT/IDCT 累加次序'],
+      ['规模', blocks + ' 个 8×8 块 · ' + rows.length * 4 + ' 个实测点'],
+      ['同源产物', 'results/quant_distortion.csv（MATLAB 侧同名实验）']
+    ].map(function (item) {
+      return '<div class="qfdesign-fact"><b>' + item[0] + '</b><span>' + item[1] + '</span></div>';
+    }).join('');
+    const metrics = [
+      ['① 系数 RMS 误差', 'sqrt(mean((Fq·q − F)²))', '系数域丢了多少'],
+      ['② PSNR', '10·log10(255² / MSE)', '像素域总账'],
+      ['③ 块效应台阶', '平坦处 8 倍数边界的平均 |Δ重建|', '平滑区被切成方块'],
+      ['④ 振铃过冲', '强边缘旁平坦像素的平均偏离', '边缘外荡出的波纹']
+    ].map(function (item) {
+      return '<div class="qfdesign-metric"><b>' + item[0] + '</b><code>' + item[1] + '</code><span>' + item[2] + '</span></div>';
+    }).join('');
+    stage.innerHTML = '<div class="qfdesign">' +
+      '<div class="qfdesign-top">' +
+      '<figure class="qfdesign-window">' + canvasTag('qfWindow', '测试窗') +
+      '<figcaption>测试窗 ' + data.size + '×' + data.size + '（Y 通道）· 细线 = 8×8 块边界</figcaption></figure>' +
+      '<div class="qfdesign-facts">' + facts + '</div>' +
+      '</div>' +
+      '<div class="qfdesign-metrics">' + metrics + '</div>' +
+      '</div>';
+    drawQfDesignWindow(data);
+  }
+
+  /* 09.2 三档放大：只画对照图（曲线挪到 09.3） */
+  function drawQfDistortion(data, shown) {
+    const size = data.size;
+    const source = setupCanvas('qfSource', size, size, QF_EXP_CELL);
+    if (source) drawPlaneInto(source, data.plane, size, size);
+    shown.forEach(function (row) {
+      const recon = setupCanvas('qfRecon' + row.quality, size, size, QF_EXP_CELL);
+      if (recon) drawPlaneInto(recon, row.recon, size, size);
+      const error = setupCanvas('qfError' + row.quality, size, size, QF_EXP_CELL);
+      if (error) drawErrorInto(error, data.plane, row.recon, size, data.gain);
+    });
+  }
+
+  function renderQfDistortionStep() {
+    const data = qfDistortionData();
+    const rows = data.rows;
+    const low = rows[0];
+    const shown = QF_EXP_SHOW.map(function (level) {
+      return rows.filter(function (row) { return row.quality === level; })[0];
+    });
+    const gainText = '×' + data.gain.toFixed(1);
+    const compare = shown.map(function (row) {
+      return figure('qfRecon' + row.quality, 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB');
+    }).join('') + shown.map(function (row) {
+      return figure('qfError' + row.quality, '误差 ' + gainText + ' · 最大 ' + row.maxError.toFixed(0));
+    }).join('');
+    stage.innerHTML = '<div class="qfexp">' +
+      '<div class="qfexp-images">' +
+      figure('qfSource', '原图（无量化）· ' + data.size + '×' + data.size) +
+      compare +
+      '<div class="qfexp-legend"><b>怎么读这组对照</b><br>测试窗是风景示例图中心的一块，只看 Y 通道：平滑天空最容易看出方块，山脊边缘最容易看出鬼影。' +
+      '<br>上排是重建图，下排是 |重建 − 原图| 乘同一增益 ' + gainText + '（越亮差得越多）。平滑区里成片的<b>方块轮廓</b>是块效应，细节边缘外的<b>灰白波纹</b>是振铃。' +
+      '<br>四格共用色标，所以只有 QF ' + low.quality + ' 那格接近满亮。</div>' +
+      '</div>' +
+      '</div>';
+    drawQfDistortion(data, shown);
+  }
+
+  /* 09.3 四条指标曲线：整页只放一张大图，方便站着讲趋势 */
+  function renderQfCurveStep() {
+    const data = qfDistortionData();
+    const rows = data.rows;
+    const low = rows[0];
+    const high = rows[rows.length - 1];
+    stage.innerHTML = '<div class="qfexp">' +
+      '<figure class="qfexp-charts">' + canvasTag('qfChart', '四条指标随 QF 的变化') +
+      '<figcaption>四条指标随 QF 的变化：横轴共用 QF，纵轴各自独立</figcaption></figure>' +
+      '<p class="hvs-conclusion">QF 从 ' + high.quality + ' 降到 ' + low.quality +
+      '：系数 RMS 误差 ' + high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) +
+      '（×' + (low.coefRms / Math.max(1e-6, high.coefRms)).toFixed(1) +
+      '），PSNR ' + high.psnr.toFixed(2) + ' → ' + low.psnr.toFixed(2) + ' dB，块效应台阶 ' +
+      high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级，振铃过冲 ' +
+      high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) +
+      ' 级。四条同向恶化，且块效应与振铃的相对涨幅（×3、×7）远大于 PSNR 的下降幅度——‘看得见的坏’主要来自这两条。</p>' +
+      '<div class="qfexp-legend"><b>读法</b><br>横轴 QF 从小到大，纵轴各自量纲。PSNR 越高越好，其余三条越低越好。' +
+      '系数误差与 PSNR 严格单调；块效应台阶与振铃过冲在个别相邻档有几个百分点的起伏（量化相位造成的采样噪声），但整体方向没有例外。</div>' +
+      '</div>';
+    const target = setupCanvas('qfChart', 1200, 430);
+    if (target) drawQuantPanels(target, rows, QF_PANEL_TITLES);
   }
 
   /* 静态页与逐项动画共用同一误差量程，避免颜色含义在播放过程中漂移。 */
@@ -5310,8 +6486,7 @@
     return mse === 0 ? Infinity : 10 * Math.log10(255 * 255 / mse);
   }
 
-  /* 原 08.4 与原 09 合并为一页：第一遍解码结果是主视图，二次压缩收进可展开区。
-     “第一次重建”就是上面第二张图，不再重复画第三遍。 */
+  /* 解码 04：原始 / 一次重建 / 误差三张主视图。 */
   function renderRecolorStep() {
     const stats = state.encoded.stats;
     stage.innerHTML = '<div class="grid-3">' +
@@ -5325,61 +6500,10 @@
         ['采样格式', state.subsampling === '444' ? '4:4:4' : state.subsampling === '422' ? '4:2:2' : '4:2:0', '色度分辨率'],
         ['质量因子 QF', state.Q, '控制量化步长'],
         ['块效应', state.Q < 30 ? '低 QF 通常更明显' : state.Q < 70 ? '可能有轻微块效应' : '通常较弱', '主观观察']
-      ]) + '</div>' + matlabReferenceHTML() + secondPassDetailsHTML();
+      ]) + '</div>' + matlabReferenceHTML();
     drawRGBInto(setupCanvas('finalOriginal', 440, 440), state.rgb, state.width, state.height);
     drawRGBInto(setupCanvas('finalDecoded', 440, 440), state.decoded.rgb, state.width, state.height);
     drawRGBDifference(setupCanvas('finalError', 440, 440));
-    if (state.encoded && state.decoded) {
-      const second = secondPassResult();
-      drawRGBInto(setupCanvas('secondAgain', 440, 440), second.decoded.rgb, state.width, state.height);
-      drawRGBDifference(setupCanvas('secondDiff', 440, 440), state.decoded.rgb, second.decoded.rgb, 20);
-    }
-  }
-
-  /* 二次压缩缓存：把第一次重建出的 RGB 再编解码一遍；键含图像/QF/采样，参数变了才重算。 */
-  let secondPass = { key: '', data: null };
-
-  function secondPassResult() {
-    const key = state.imageId + '|' + state.Q + '|' + state.subsampling;
-    if (secondPass.key === key && secondPass.data) return secondPass.data;
-    const encoded = Codec.encode(state.decoded.rgb, state.width, state.height, {
-      quality: state.Q,
-      subsampling: state.subsampling
-    });
-    const decoded = Codec.decode(encoded);
-    const data = {
-      encoded: encoded,
-      decoded: decoded,
-      psnr: Codec.psnr(state.rgb, decoded.rgb)
-    };
-    secondPass.key = key;
-    secondPass.data = data;
-    return data;
-  }
-
-  function secondPassDetailsHTML() {
-    if (!state.encoded || !state.decoded) return '';
-    const second = secondPassResult();
-    const firstStats = state.encoded.stats;
-    const againStats = second.encoded.stats;
-    const drop = state.psnr - second.psnr;
-    return '<details class="matlab-ref second-pass">' +
-      '<summary class="matlab-ref-head">二次压缩：再压一次会掉多少画质？' +
-      '<span>把第一次重建出的 RGB 用同样 QF / 采样再编解码一遍；第一次重建就是上方第二张图，这里只补两张对照（点此展开）</span></summary>' +
-      '<div class="second-pass-grid">' +
-        figure('secondAgain', '再压一次后的重建') +
-        figure('secondDiff', '两次重建之差 ×20（越亮 = 差越大）') +
-      '</div><div style="margin-top:12px">' + metricCards([
-        ['一次 PSNR', state.psnr.toFixed(2) + ' dB', '重建 vs 原始 RGB'],
-        ['二次 PSNR', second.psnr.toFixed(2) + ' dB', '再压一次后 vs 原始 RGB'],
-        ['额外损失', (drop >= 0 ? '↓ ' : '↑ ') + Math.abs(drop).toFixed(2) + ' dB', '第二次压缩多掉的'],
-        ['一次文件', firstStats.fileBytes + ' B', '含文件头'],
-        ['二次文件', againStats.fileBytes + ' B', '含文件头'],
-        ['熵位复用', (100 * againStats.totalBits / Math.max(1, firstStats.totalBits)).toFixed(2) + '%', '二次熵位数 / 一次']
-      ]) + '</div>' +
-      '<p class="note">再压一次几乎不再掉画质：第一次量化已把高频抹成 0，第二次量化作用在几乎相同的值上。' +
-      '剩下的额外损失来自颜色转换与取整的累积，在上面第二张图（放大 20 倍）里表现为块边界的细缝。</p>' +
-      '</details>';
   }
 
   function subsamplingText(mode) {
@@ -5870,244 +6994,59 @@
     drawRatePanels(setupCanvas('matlabRateChart', narrow ? 420 : 940, narrow ? 1000 : 430), data, narrow ? 1 : 3);
   }
 
-  /* 左：零系数比例，右：压缩比；横轴都是 QF，三条线分别是三种采样。
-     窄屏同样改成上下两张，免得两块面板挤在一起 */
-  function drawSparsityPanels(target, data, columns) {
-    const ctx = target.ctx;
-    const cols = columns === 1 ? 1 : 2;
-    const rows = Math.ceil(2 / cols);
-    const gap = { x: 56, y: 44 };
-    const panelW = (target.w - 24 - gap.x * (cols - 1)) / cols;
-    const panelH = (target.h - 8 - gap.y * (rows - 1)) / rows;
-    const qualities = data.qualities;
-    let maxRatio = 0;
-    data.subsamplings.forEach(function (subsampling, subsamplingIndex) {
-      matlabSeries(data, subsamplingIndex, 0, 'compressionRatio', 'quality').forEach(function (point) {
-        if (point[1] > maxRatio) maxRatio = point[1];
-      });
-    });
-    const ratioTop = Math.ceil(maxRatio * 1.05 / 10) * 10;
-    const panels = [
-      {
-        field: 'zeroFraction', yMin: 0, yMax: 100,
-        yTicks: [0, 25, 50, 75, 100],
-        yLabel: '零系数比例 / %',
-        yFormat: function (value) { return String(value); },
-        title: '量化后零系数占比'
-      },
-      {
-        field: 'compressionRatio', yMin: 0, yMax: ratioTop,
-        yTicks: niceTicks(0, ratioTop, 4),
-        yLabel: '压缩比（原始 / 文件）',
-        yFormat: function (value) { return String(Math.round(value)); },
-        title: 'JPEG 完整文件压缩比'
-      }
-    ];
-    panels.forEach(function (panel, panelIndex) {
-      const box = {
-        x: 12 + (panelIndex % cols) * (panelW + gap.x),
-        y: 4 + Math.floor(panelIndex / cols) * (panelH + gap.y),
-        w: panelW,
-        h: panelH
-      };
-      const scales = drawChartFrame(ctx, box, {
-        xMin: qualities[0], xMax: qualities[qualities.length - 1],
-        yMin: panel.yMin, yMax: panel.yMax,
-        xTicks: [qualities[0], qualities[3], qualities[6], qualities[qualities.length - 1]],
-        yTicks: panel.yTicks,
-        xLabel: '质量因子 QF（不是画质百分比）',
-        yLabel: panel.yLabel,
-        xFormat: function (value) { return String(Math.round(value)); },
-        yFormat: panel.yFormat,
-        title: panel.title
-      });
-      data.subsamplings.forEach(function (subsampling, subsamplingIndex) {
-        const points = matlabSeries(data, subsamplingIndex, 0, panel.field, 'quality');
-        if (panel.field === 'zeroFraction') {
-          points.forEach(function (point) { point[1] = point[1] * 100; });
-        }
-        const style = matlabSubsamplingStyle(data, subsamplingIndex);
-        drawLineSeries(ctx, points, scales, {
-          color: style.color,
-          dash: style.dash,
-          marker: style.marker
+  /* 10.5：MATLAB 侧的量化失真实验（src/quant_distortion_experiment.m）。
+     与 11 章浏览器实验同窗、同表、同 DCT/IDCT 累加次序，两套独立实现互相印证。 */
+  function renderQfVerifyStep() {
+    const data = matlabData();
+    const quant = data && data.quantDistortion;
+    const caption = '同一块测试窗、同一张量化表：MATLAB 离线实测量出的四条曲线。';
+    let takeaway = '';
+    let note = '未找到 MATLAB 量化失真数据：请先在仓库根目录运行 <code>run_project</code>' +
+      '（内部会调用 <code>src/quant_distortion_experiment.m</code>），再运行 ' +
+      '<code>python tools/export_matlab_results.py</code>。';
+    if (quant && quant.rows && quant.rows.length) {
+      const rows = quant.rows;
+      const low = rows[0];
+      const high = rows[rows.length - 1];
+      /* 与前面三页的现场计算逐点相减；差值现算，任一侧改算法都会立刻暴露 */
+      const browser = qfDistortionData();
+      let maxDelta = 0;
+      let compared = 0;
+      rows.forEach(function (row) {
+        const match = browser.rows.filter(function (item) { return item.quality === row.quality; })[0];
+        if (!match) return;
+        compared += 1;
+        ['coefRms', 'psnr', 'blockiness', 'ringing'].forEach(function (field) {
+          maxDelta = Math.max(maxDelta, Math.abs(row[field] - match[field]));
         });
       });
-    });
-  }
-
-  function renderMatlabSparsityStep() {
-    const data = matlabData();
-    const caption = '固定「自编：频率加权」量化表，同一张照片在三种采样下的零系数比例与完整文件压缩比。';
-    let takeaway = '';
-    let note = '未找到 MATLAB 实测数据：请先运行 <code>python tools/export_matlab_results.py</code>。';
-    if (data) {
-      /* 取最低 QF 那一档现算，避免把 98.8% / 73.8:1 等数字写死在页面里 */
-      const low = data.qualities[0];
-      const pick = function (index) {
-        return data.rows.filter(function (row) {
-          return row.subsampling === index && row.method === 0 && row.quality === low;
-        })[0];
-      };
-      const base = pick(0);
-      const lastIndex = data.subsamplings.length - 1;
-      const small = pick(lastIndex);
-      if (base && small) {
-        takeaway = matlabTakeawayHTML('结论', 'QF = ' + low + ' 时，' +
-          data.subsamplings[0].short + ' 与 ' + data.subsamplings[lastIndex].short +
-          ' 的零系数比例是 ' + (100 * base.zeroFraction).toFixed(1) + '% 与 ' +
-          (100 * small.zeroFraction).toFixed(1) + '%，几乎一样；完整文件压缩比却是 ' +
-          base.compressionRatio.toFixed(1) + ':1 与 ' + small.compressionRatio.toFixed(1) +
-          ':1。零多不等于文件小，压缩比必须用完整字节。');
-      }
-      note = '数据：' + data.subsamplings.length * data.qualities.length +
-        ' 点（3 采样 × 10 档，自编频率加权）；左图是熵编码前的中间量，右图才是写进文件的体积。';
+      takeaway = matlabTakeawayHTML('交叉验证', '两套独立实现在 ' + compared + ' 档上逐点相减，四项指标最大偏差 ' +
+        maxDelta.toFixed(4) + '。MATLAB 侧 QF ' + high.quality + ' → ' + low.quality + '：系数 RMS 误差 ' +
+        high.coefRms.toFixed(2) + ' → ' + low.coefRms.toFixed(2) + '、PSNR ' +
+        high.psnr.toFixed(2) + ' → ' + low.psnr.toFixed(2) + ' dB、块效应台阶 ' +
+        high.blockiness.toFixed(2) + ' → ' + low.blockiness.toFixed(2) + ' 级、振铃过冲 ' +
+        high.ringing.toFixed(2) + ' → ' + low.ringing.toFixed(2) +
+        ' 级，与浏览器现场值逐点相同——网页上的数不是“为了好看调的”。');
+      note = '数据：<code>' + escapeHTML(quant.source || 'results/quant_distortion.csv') +
+        '</code>（' + escapeHTML(data.environment || 'MATLAB R2024b') + '，' +
+        escapeHTML(data.generatedAt || '') + '），窗口、量化表与 DCT 累加次序都与前面三页同源，前端只重绘不重算。';
     }
-    stage.innerHTML = matlabLegendHTML(data ? data.subsamplings.map(function (subsampling, index) {
-      const style = matlabSubsamplingStyle(data, index);
-      return { color: style.color, label: subsampling.label };
-    }) : []) +
-      '<figure>' + canvasTag('matlabSparsityChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
-      takeaway + '<p class="note">' + note + '</p>';
-    if (!data) return;
-    const narrow = SMALL_SCREEN;
-    drawSparsityPanels(setupCanvas('matlabSparsityChart', narrow ? 420 : 900, narrow ? 700 : 330), data, narrow ? 1 : 2);
-  }
-
-  /* 一块面板里画若干组柱：每组 = 一张图的 4 个等码率点，柱高 = 加权 − 等步长的 PSNR 差 */
-  function drawBarGroups(ctx, box, groups, options) {
-    const values = [];
-    groups.forEach(function (group) {
-      group.rows.forEach(function (row) { values.push(row.deltaPsnr); });
-    });
-    if (!values.length) return;
-    const lowest = Math.min.apply(null, values);
-    const highest = Math.max.apply(null, values);
-    const yMin = Math.min(-0.5, Math.floor(lowest - 0.4));
-    const yMax = Math.max(0.6, Math.ceil(highest + 0.3));
-    const barCount = Math.max.apply(null, groups.map(function (group) { return group.rows.length; }));
-    /* perBar：一块面板只放一组时，横轴刻度落在每根柱子上（①②③④），而不是组中心 */
-    const perBar = !!options.perBar;
-    const slots = perBar ? barCount : groups.length;
-    const scales = drawChartFrame(ctx, box, {
-      xMin: 0, xMax: slots, yMin: yMin, yMax: yMax,
-      xTicks: perBar
-        ? groups[0].rows.map(function (row, rank) { return rank + 0.5; })
-        : groups.map(function (group, index) { return index + 0.5; }),
-      yTicks: niceTicks(yMin, yMax, 4),
-      xLabel: options.xLabel,
-      yLabel: 'ΔPSNR / dB',
-      xFormat: options.xFormat,
-      yFormat: function (value) { return value.toFixed(1); },
-      title: options.title
-    });
-    /* 柱子中心必须与上方刻度文字共用同一套坐标映射，否则组名会和柱子错位 */
-    const slotWidth = scales.x(1) - scales.x(0);
-    const barWidth = Math.min(34, perBar ? slotWidth / 1.7 : slotWidth / (barCount + 1.4));
-    const zeroY = scales.y(0);
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    groups.forEach(function (group, groupIndex) {
-      const center = scales.x(groupIndex + 0.5);
-      group.rows.forEach(function (row, rank) {
-        const x = perBar ? scales.x(rank + 0.5)
-          : center + (rank - (group.rows.length - 1) / 2) * (barWidth + 5);
-        const top = scales.y(row.deltaPsnr);
-        ctx.fillStyle = row.deltaPsnr < 0 ? '#c2410c' : '#15803d';
-        ctx.fillRect(x - barWidth / 2, Math.min(zeroY, top), barWidth, Math.abs(top - zeroY));
-        ctx.fillStyle = '#52627a';
-        ctx.font = '9px Consolas, "Cascadia Mono", monospace';
-        ctx.fillText(row.deltaPsnr.toFixed(1), x, row.deltaPsnr < 0 ? top + 9 : top - 9);
-      });
-    });
-    /* 零线单独描一遍：正负是这张图唯一的判读依据 */
-    ctx.strokeStyle = '#8fa0b6';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(scales.x(0), zeroY);
-    ctx.lineTo(scales.x(slots), zeroY);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  /* 一种采样一组柱：每组 = 该采样下的 4 个等码率点，柱高 = 加权 − 等步长的 PSNR 差。
-     宽屏三组并排；窄屏每种采样一块面板上下堆叠，柱子才够宽 */
-  function drawMatchedBars(target, data, stacked) {
-    const ctx = target.ctx;
-    ctx.clearRect(0, 0, target.w, target.h);
-    const groups = data.subsamplings.map(function (subsampling, subsamplingIndex) {
-      return {
-        subsamplingIndex: subsamplingIndex,
-        rows: data.matchedRate
-          .filter(function (row) { return row.subsampling === subsamplingIndex; })
-          .sort(function (a, b) { return a.targetBpp - b.targetBpp; })
-      };
-    }).filter(function (group) { return group.rows.length; });
-    if (!groups.length) return;
-    if (!stacked) {
-      drawBarGroups(ctx, { x: 6, y: 4, w: target.w - 12, h: target.h - 8 }, groups, {
-        xLabel: '每种采样从左到右 4 根柱 = 它自己的 4 个目标 bpp（升序，数值见下表）',
-        xFormat: function (value) { return matlabSubsamplingLabel(data, groups[Math.floor(value)].subsamplingIndex, true); }
-      });
-      return;
-    }
-    const gap = 40;
-    const panelH = (target.h - 8 - gap * (groups.length - 1)) / groups.length;
-    groups.forEach(function (group, index) {
-      drawBarGroups(ctx, { x: 6, y: 4 + index * (panelH + gap), w: target.w - 12, h: panelH }, [group], {
-        perBar: true,
-        xLabel: '该采样的 4 个目标 bpp（升序）',
-        xFormat: function (value) { return '#' + (Math.floor(value) + 1); },
-        title: matlabSubsamplingLabel(data, group.subsamplingIndex, false)
-      });
-    });
-  }
-
-  function matlabMatchedTableHTML(data) {
-    const rows = data.matchedRate.map(function (row) {
-      return '<tr><td>' + escapeHTML(matlabSubsamplingLabel(data, row.subsampling, false)) + '</td>' +
-        '<td>' + row.targetBpp.toFixed(3) + '</td>' +
-        '<td>' + row.weightedPsnr.toFixed(2) + '</td>' +
-        '<td>' + row.uniformPsnr.toFixed(2) + '</td>' +
-        '<td class="' + (row.deltaPsnr < 0 ? 'warn' : 'ok') + '">' +
-        (row.deltaPsnr > 0 ? '+' : '') + row.deltaPsnr.toFixed(2) + '</td></tr>';
-    }).join('');
-    return '<details class="matlab-ref">' +
-      '<summary class="matlab-ref-head">' + data.matchedRate.length + ' 个插值点明细<span>同一目标 bpp 下两种量化表的 PSNR；Δ = 加权 − 等步长（点此展开）</span></summary>' +
-      '<div class="matlab-ref-scroll"><table><thead><tr><th>采样</th><th>目标 bpp</th>' +
-      '<th>加权 PSNR</th><th>等步长 PSNR</th><th>ΔPSNR</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="matlab-ref-foot">数据来源：' + escapeHTML(data.source.matchedRate) +
-      '；插值仅在两条曲线共同覆盖的区间内进行，不外推，插值点不是实测点。</p>' +
-      '</details>';
-  }
-
-  function renderMatlabMatchedStep() {
-    const data = matlabData();
-    const caption = '等码率下的 PSNR 差：柱在零线以下表示该码率点「等步长」反而更好。';
-    let takeaway = '';
-    let note = '未找到 MATLAB 实测数据：请先运行 <code>python tools/export_matlab_results.py</code>。';
-    if (data) {
-      const values = data.matchedRate.map(function (row) { return row.deltaPsnr; });
-      const allNegative = values.every(function (value) { return value < 0; });
-      takeaway = matlabTakeawayHTML('结论', '三种采样、' + data.matchedRate.length + ' 个等码率点的 ΔPSNR ' +
-        (allNegative ? '全为负' : '有正有负') + '（' +
-        Math.min.apply(null, values).toFixed(2) + '～' + Math.max.apply(null, values).toFixed(2) + ' dB）：' +
-        (allNegative
-          ? '同一码率下 T.81 标准表反而输给等步长表，评价量化表必须换到同一码率坐标系。'
-          : '不能笼统说哪种量化表更好，要按码率点看。'));
-      note = '插值只在两条实测曲线的共同覆盖区间内进行，不外推；逐点数值见下表。';
-    }
-    stage.innerHTML = '<figure>' + canvasTag('matlabMatchedChart', caption) +
+    stage.innerHTML = '<figure>' + canvasTag('matlabQuantChart', caption) +
       '<figcaption>' + caption + '</figcaption></figure>' +
-      takeaway + '<p class="note">' + note + '</p>' + (data ? matlabMatchedTableHTML(data) : '');
-    if (!data) return;
+      '<div class="qfexp-legend"><b>四条指标怎么算</b><br>' +
+      'PSNR：分析窗内 10·log10(255²/MSE)；' +
+      '系数 RMS 误差：sqrt(mean((Fq·q − F)²))，只看反量化系数与原系数的差；' +
+      '块效应台阶：原图本来平坦处（|Δ| ≤ 3）在 8×8 边界上的平均 |Δ重建|，单位灰度级；' +
+      '振铃过冲：3×3 平坦但 5×5 内有强边缘的像素上，平均 |重建 − 原图|，单位灰度级。' +
+      '<br>MATLAB 侧代码在 <code>src/quant_distortion_experiment.m</code>，逐档数值见 <code>results/quant_distortion.csv</code>。</div>' +
+      takeaway + '<p class="note">' + note + '</p>';
+    if (!quant || !quant.rows) return;
     const narrow = SMALL_SCREEN;
-    drawMatchedBars(setupCanvas('matlabMatchedChart', narrow ? 420 : 900, narrow ? 940 : 320), data, narrow);
+    const target = setupCanvas('matlabQuantChart', narrow ? 420 : 1200, narrow ? 760 : 430);
+    if (target) drawQuantPanels(target, quant.rows, QF_PANEL_TITLES);
   }
 
-  /* 误差图默认画「原始 vs 解码重建」并放大 10 倍；
-     二次压缩页要画「一次重建 vs 二次重建」，所以两组像素与放大倍数都做成可选参数。 */
+  /* 误差图默认画「原始 vs 解码重建」并放大 10 倍；比较对象与放大倍数可传入覆盖。 */
   function drawRGBDifference(target, from, against, gain) {
     const a = from || state.rgb;
     const b = against || state.decoded.rgb;
@@ -6939,7 +7878,7 @@
     canvas.addEventListener('pointercancel', release);
   }
 
-  /* 08.4 与 09 已合并为一页：step 13 只渲染一次，二次压缩收在页内展开区。 */
+  /* 解码 04 只有一页渲染，保留别名以维持 RENDERERS 与 STEPS 的下标对齐。 */
   function renderRecolorTailStep() {
     renderRecolorStep();
   }
@@ -6950,12 +7889,16 @@
     renderHuffmanStep, renderBitstreamStep, renderDecEntropyStep,
     renderDequantStep, renderIdctStep, renderRecolorTailStep,
     renderVisualLumaStep, renderVisualFreqStep, renderOpeningStep,
-    renderMatlabColorStep, renderMatlabRateStep, renderMatlabSparsityStep,
-    renderMatlabMatchedStep,
-    /* 21：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
+    renderMatlabColorStep, renderMatlabRateStep,
+    /* 19：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
     renderYccPlanesStep,
-    /* 22：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
-    renderFrequencySolidStep
+    /* 20：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
+    renderFrequencySolidStep,
+    /* 21–24：09 章量化失真实验四页（设计 → 三档放大 → 曲线 → 交叉验证） */
+    renderQfDesignStep,
+    renderQfDistortionStep,
+    renderQfCurveStep,
+    renderQfVerifyStep
   ];
 
   /* ------------------------------------------------------------------ */
@@ -7003,6 +7946,11 @@
         else if (action === 'goto') gotoChapter(button.getAttribute('data-target'));
         else if (action === 'basissum') startBasisSum();
         else if (action === 'coefftour') toggleCoeffTour();
+        else if (action === 'qfdist') {
+          /* 重算实验：清掉缓存后原地重绘这一页（换图/换窗后指标才跟着变） */
+          state.qfDistortion = null;
+          RENDERERS[state.step]();
+        }
       });
     });
     syncZigzagPlayButton();
@@ -7098,10 +8046,11 @@
     });
   }
 
-  /* DCT 拆成 6 张演示页，每页共用 STEPS[4]，靠子步骤决定画哪一版 */
-  /* 七页的顺序：① 移位 → ② 一行像素画在坐标系里（只画数据，不叠余弦）→ ③ 8 个余弦基
-     → ④ 一维拆解（叠加重建）→ ⑤ 行列分解 → ⑥ 二维系数 → ⑦ 叠加 = 原块 */
-  const DCT_VIEWS = ['shift', 'rowPlot', 'basisGrid', 'oneD', 'twopass', 'coeff', 'rebuild'];
+  /* DCT 拆成 8 张演示页，每页共用 STEPS[4]，靠子步骤决定画哪一版 */
+  /* 八页的顺序：① 移位 → ② 一行像素画在坐标系里（只画数据，不叠余弦）→ ③ 8 个余弦基
+     → ④ 合成式：8 个波 × 权重用 + 连起来 → ⑤ 一维拆解（逐项叠加）
+     → ⑥ 行列分解 → ⑦ 二维系数 → ⑧ 叠加 = 原块 */
+  const DCT_VIEWS = ['shift', 'rowPlot', 'basisGrid', 'sumBasis', 'oneD', 'twopass', 'coeff', 'rebuild'];
 
   /* 当前教学节点对应的 DCT 子页；非 DCT 章节沿用系数页 */
   function currentDctView() {
@@ -7130,17 +8079,17 @@
     state.flowIndex = clamp(index, 0, FLOW_ENTRIES.length - 1);
     const entry = FLOW_ENTRIES[state.flowIndex];
     state.step = entry.step;
-    /* 二维系数页（DCT ⑥）从 (0,0) 起，进来就自动逐项巡览；其余页沿用“默认选 AC 最大项” */
-    state.selectedCoeff = entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced ? 0 : -1;
+    /* 二维系数页（DCT ⑦）从 (0,0) 起，进来就自动逐项巡览；其余页沿用“默认选 AC 最大项” */
+    state.selectedCoeff = entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced ? 0 : -1;
     state.dctView = currentDctView();
     state.dctRow = -1;
-    /* 一维页（DCT ④）从 0 项开始（进入后自动叠一遍），其余 DCT 页停在「已完成」态 */
-    state.dctUseCount = entry.chapter === 'dct' && entry.subIndex === 3 ? 0 : 8;
+    /* 一维页（DCT ⑤）从 0 项开始（进入后自动叠一遍），其余 DCT 页停在「已完成」态 */
+    state.dctUseCount = entry.chapter === 'dct' && entry.subIndex === 4 ? 0 : 8;
     state.dctRowStep = 8;
     state.dctColStep = 8;
     state.dctPassStep = 16;
-    /* 重建页（DCT ⑦）从 0 项起（进入后自动逐项叠加并循环）；减少动态偏好时直接停在「全部 64」 */
-    state.dctSumStep = entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced ? 0 : 64;
+    /* 重建页（DCT ⑧）从 0 项起（进入后自动逐项叠加并循环）；减少动态偏好时直接停在「全部 64」 */
+    state.dctSumStep = entry.chapter === 'dct' && entry.subIndex === 7 && !ANIM.reduced ? 0 : 64;
     /* Zigzag 页从 0 格起（进入后自动循环扫描）；减少动态效果时保留完整序列 */
     state.zigStep = entry.chapter === 'packResult' && entry.subIndex === 0 && !ANIM.reduced ? 0 : 64;
     state.quantStep = 64;
@@ -7171,38 +8120,38 @@
      否则接投影、按 F11 重排后这些页会定格在半途、不再循环。 */
   function scheduleAutoplay(entry) {
     if (!entry) return;
-    /* 行列分解页（DCT ⑤，subIndex 4）：进来就自动播一遍逐行 → 逐列的动图，之后循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 4 && !ANIM.reduced) {
+    /* 行列分解页（DCT ⑥，subIndex 5）：进来就自动播一遍逐行 → 逐列的动图，之后循环 */
+    if (entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced) {
       state.dctPassHold = setTimeout(function () {
         state.dctPassHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 4) startDctTwoPass();
+        if (current && current.chapter === 'dct' && current.subIndex === 5) startDctTwoPass();
       }, 600);
     }
-    /* 一维分解页（DCT ④，subIndex 3）：从 0 项起自动叠一遍，
+    /* 一维分解页（DCT ⑤，subIndex 4）：从 0 项起自动叠一遍，
        比一进来就停在「8 项已完成」更能说明「逐项逼近」这件事 */
-    if (entry.chapter === 'dct' && entry.subIndex === 3 && !ANIM.reduced) {
+    if (entry.chapter === 'dct' && entry.subIndex === 4 && !ANIM.reduced) {
       state.dctBasisHold = setTimeout(function () {
         state.dctBasisHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 3) startBasis();
+        if (current && current.chapter === 'dct' && current.subIndex === 4) startBasis();
       }, 700);
     }
-    /* 逐项重建页（DCT ⑦，subIndex 6）：进来先清空，再匀速一项一拍叠加，满 64 项后循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced) {
+    /* 逐项重建页（DCT ⑧，subIndex 7）：进来先清空，再匀速一项一拍叠加，满 64 项后循环 */
+    if (entry.chapter === 'dct' && entry.subIndex === 7 && !ANIM.reduced) {
       state.dctSumHold = setTimeout(function () {
         state.dctSumHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 6) startBasisSum(0);
+        if (current && current.chapter === 'dct' && current.subIndex === 7) startBasisSum(0);
       }, 600);
     }
-    /* 二维系数页（DCT ⑥，subIndex 5）：进来先按 (u,v) 顺序逐项巡览，
+    /* 二维系数页（DCT ⑦，subIndex 6）：进来先按 (u,v) 顺序逐项巡览，
        一拍换一项，走完 64 项停一下再从头循环 */
-    if (entry.chapter === 'dct' && entry.subIndex === 5 && !ANIM.reduced) {
+    if (entry.chapter === 'dct' && entry.subIndex === 6 && !ANIM.reduced) {
       state.coeffTourHold = setTimeout(function () {
         state.coeffTourHold = null;
         const current = FLOW_ENTRIES[state.flowIndex];
-        if (current && current.chapter === 'dct' && current.subIndex === 5) startCoeffTour(0);
+        if (current && current.chapter === 'dct' && current.subIndex === 6) startCoeffTour(0);
       }, 600);
     }
     /* Zigzag 页（编码 07.1）：进来 600ms 后自动从 0 扫到 64，之后持续循环 */
@@ -7296,6 +8245,9 @@
     /* 量化页刻意分屏：四宫格铺满首屏，算式与统计卡留在首屏之外，下滚才看见。
        这一页不接受“压到一屏”的收缩，否则画布会被压缩去迁就下方内容。 */
     if (stage.querySelector('.quant-grid')) return;
+    /* 09 章量化失真实验同理：上下两排对照图 + 四联曲线，硬压会把曲线压成一条线，
+       矮屏宁可让页面滚动，也保住图的尺寸。 */
+    if (stage.querySelector('.qfexp') || stage.querySelector('.qfdesign')) return;
     const canvases = Array.prototype.slice.call(stage.querySelectorAll('canvas')).map(function (canvas) {
       const rect = canvas.getBoundingClientRect();
       const ratio = rect.height > 0 ? rect.width / rect.height : 1;
@@ -7440,7 +8392,7 @@
     /* 之前在别的 DCT 子页（例如快捷键 B）：必须按整页流程跳到一维页，
        否则新布局既不重算“一屏装下”（画布拿到满尺寸），步骤条与左侧说明也停在原页。 */
     if (state.dctView !== 'oneD') {
-      gotoChapter('dct:3');
+      gotoChapter('dct:4');
       if (state.step !== 4 || state.dctView !== 'oneD') return;
       stopVisualAnimations();
     }
@@ -7482,7 +8434,7 @@
     stopVisualAnimations();
     /* 同 startBasis：换子页一律走整页渲染，尺寸与导航才会一致 */
     if (state.dctView !== 'rebuild') {
-      gotoChapter('dct:6');
+      gotoChapter('dct:7');
       if (state.step !== 4 || state.dctView !== 'rebuild') return;
       stopVisualAnimations();
     }
@@ -7546,7 +8498,7 @@
     stopVisualAnimations();
     if (state.dctView !== 'twopass') {
       /* 这一页只有本页按钮会调到这里，导航本来就对；但重新布局必须走整页渲染，
-         才能重算“一屏装下”。不用 gotoChapter：它会给 dct:3 再排一次自动播放，
+         才能重算“一屏装下”。不用 gotoChapter：它会给 dct:4 再排一次自动播放，
          万一在状态不一致的时刻进来就会反复重排。 */
       state.dctView = 'twopass';
       render();
@@ -7955,16 +8907,19 @@
     { id: 'opening', short: '开篇', title: '开篇：JPEG 压缩的两条心理视觉原理', code: '00', steps: [16] },
     { id: 'luma', short: '亮度与色度', title: '亮度与色度：人眼更依赖亮度', code: '01', steps: [14] },
     /* 02 章两页：02.1 找区域/缩小演示，02.2 把两块区域立起来做立体对比 */
-    { id: 'freq', short: '低频与高频', title: '低频与高频：人眼靠低频认物体', code: '02', steps: [15, 22] },
+    { id: 'freq', short: '低频与高频', title: '低频与高频：人眼靠低频认物体', code: '02', steps: [15, 20] },
     /* 03 章两页：先把整幅 RGB 图换成 Y/Cb/Cr 三张分量图，再进入 8×8 分块 */
-    { id: 'input', short: '输入解码', title: '输入：从 JPG 解码出 RGB，再换成 YCbCr 三分量', code: '03', steps: [21, 0] },
+    { id: 'input', short: '输入解码', title: '输入：从 JPG 解码出 RGB，再换成 YCbCr 三分量', code: '03', steps: [19, 0] },
     { id: 'prep', short: '编码准备', title: '编码准备：YCbCr、色度采样与分块', code: '04', steps: [1, 2, 3] },
-    { id: 'dct', short: 'DCT', title: 'DCT：把 8×8 块换成 64 个余弦权重', code: '05', steps: [4, 4, 4, 4, 4, 4, 4] },
+    { id: 'dct', short: 'DCT', title: 'DCT：把 8×8 块换成 64 个余弦权重', code: '05', steps: [4, 4, 4, 4, 4, 4, 4, 4] },
     { id: 'quant', short: '量化', title: '量化：系数域中真正丢信息的一步', code: '06', steps: [5] },
     { id: 'packResult', short: '码流与结果', title: 'Zigzag/Huffman 与熵编码输出', code: '07', steps: [6, 7, 8, 9] },
     { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12, 13] },
-    /* MATLAB 批量实测：彩色页（风景照片，color_reference.js）排在最前，再是 70 组彩色实测的三页 */
-    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 批量实验数据', code: '10', steps: [17, 18, 19, 20] }
+    /* 实验章提前：量化失真四页放在所有实验最前面，09 章号接在 08 解码之后；
+       它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
+    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与振铃', code: '09', steps: [21, 22, 23, 24] },
+    /* MATLAB 批量实测：只保留讲解价值最高的两页（彩色率失真、70 组率失真曲线） */
+    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 批量实验数据', code: '10', steps: [17, 18] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {

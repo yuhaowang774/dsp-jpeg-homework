@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '..', '..');
 const OUT = path.join(ROOT, 'results', 'web_screenshots');
 const URL = pathToFileURL(path.join(ROOT, 'web', 'index.html')).href;
-/* 常见投影/笔记本分辨率（1536×864 = 1920×1080 屏 125% 缩放）：29 个节点的演示舞台都应无需滚动 */
+/* 常见投影/笔记本分辨率（1536×864 = 1920×1080 屏 125% 缩放）：32 个节点的演示舞台都应无需滚动 */
 const FIT_VIEWPORTS = [
   { width: 1280, height: 720 },
   { width: 1366, height: 768 },
@@ -26,7 +26,7 @@ const FIT_VIEWPORTS = [
   { width: 1920, height: 1080 }
 ];
 const SHOT_VIEWPORT = { width: 1920, height: 1080 };
-const EXPECTED_NODES = 29;
+const EXPECTED_NODES = 32;
 /* 这些按钮只切块或跳页，不是动画 */
 const NON_ANIMATION_ACTIONS = new Set(['goto', 'prevBlock', 'nextBlock']);
 

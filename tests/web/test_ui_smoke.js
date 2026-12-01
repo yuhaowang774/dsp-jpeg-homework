@@ -30,10 +30,15 @@ function createContext2D() {
 const context2D = createContext2D();
 
 function element(id, tag) {
+  /* style 需要支持 setProperty：07.3 之后的页面用 CSS 变量控制画布列宽 */
+  const style = {};
+  style.setProperty = function (name, value) { style[name] = value; };
+  style.getPropertyValue = function (name) { return style[name] || ''; };
+  style.removeProperty = function (name) { delete style[name]; };
   const node = {
     id: id,
     tagName: (tag || 'div').toUpperCase(),
-    style: {},
+    style: style,
     dataset: {},
     width: 0,
     height: 0,
@@ -230,11 +235,15 @@ const expectedByStepId = {
   decEntropy: ['decodeBitStrip'],
   dequant: ['dqOriginal', 'dqQuantized', 'dqTable', 'dqRestored'],
   idct: ['idctOriginal', 'idctRestored', 'idctError'],
-  recolor: ['finalOriginal', 'finalDecoded', 'finalError', 'secondAgain', 'secondDiff'],
+  recolor: ['finalOriginal', 'finalDecoded', 'finalError'],
   visualLuma: ['hvsLumaOrig', 'hvsLumaY', 'hvsLumaColor'],
   visualLumaCompare: ['hvsOriginal', 'hvsLowChroma', 'hvsLowLuma'],
   visualFreq: ['hvsRegionMap', 'hvsZoomCanvas', 'hvsZoomPlay', 'hvsZoomInfo'],
   freqSolid: ['hvsCropLow', 'hvsCropHigh', 'hvsSolidPhotoLow', 'hvsSolidPhotoHigh'],
+  qfDesign: ['qfWindow'],
+  qfDistortion: ['qfSource', 'qfRecon50', 'qfError50', 'qfRecon20', 'qfError20', 'qfRecon5', 'qfError5'],
+  qfCurve: ['qfChart'],
+  qfVerify: ['matlabQuantChart'],
   matlabColor: ['matlabColorChart'],
   matlabRate: ['matlabRateChart'],
   matlabSparsity: ['matlabSparsityChart'],
@@ -243,8 +252,9 @@ const expectedByStepId = {
 
 const expectedByDctView = {
   shift: ['shiftOriginal', 'shiftCentered', 'shiftReadout'],
-  rowPlot: ['dctRowPlot'],
+  rowPlot: ['dctSrcThumb', 'dctSrcRow', 'dctRowPlot'],
   basisGrid: ['dctCosineGrid'],
+  sumBasis: ['dctSumPage'],
   oneD: ['dctRowBasis', 'dctRowCoeff'],
   twopass: ['passOriginal', 'passTemp', 'passFinal', 'passRow'],
   coeff: ['dctBlockOriginal', 'dctMain', 'dctBasis', 'dctTermBasis', 'dctTermContribution'],
@@ -529,7 +539,7 @@ test('Huffman 页合并展示位流与 T.81 标准表，独立的 Huffman 表节
   assert.ok(html.indexOf('huff-saving') < 0, '收益读数已删除，不应再渲染');
 });
 
-test('MATLAB 实测节点：四页图表均由导出的实测数据驱动', function () {
+test('MATLAB 实测节点：两页图表均由导出的实测数据驱动', function () {
   const data = sandbox.window.MATLAB_RESULTS;
   assert.ok(data, '缺少 web/matlab_results.js');
   assert.strictEqual(data.rows.length, 70, '实测组数应为 70（60 自编 + 10 imwrite）');
@@ -566,25 +576,12 @@ test('MATLAB 实测节点：四页图表均由导出的实测数据驱动', func
   assert.ok(store.matlabRateChart.width > 0, '率失真画布未绘制');
   assert.strictEqual(page.chapterLabel(flowEntries[rateIndex]), '10.2');
 
-  const sparsityIndex = findFlowIndex(function (entry) { return page.STEPS[entry.step].id === 'matlabSparsity'; });
-  goTo(sparsityIndex);
-  assert.ok(store.stage.innerHTML.indexOf('matlab-takeaway') >= 0, '稀疏度页缺少结论条');
-  assert.ok(store.matlabSparsityChart.width > 0, '稀疏度画布未绘制');
-  assert.strictEqual(page.chapterLabel(flowEntries[sparsityIndex]), '10.3');
-
-  const matchedIndex = findFlowIndex(function (entry) { return page.STEPS[entry.step].id === 'matlabMatchedRate'; });
-  goTo(matchedIndex);
-  assert.ok(store.matlabMatchedChart.width > 0, '等码率画布未绘制');
-  assert.ok(store.stage.innerHTML.indexOf('matlab-takeaway') >= 0, '等码率页缺少结论条');
-  assert.ok(store.stage.innerHTML.indexOf('12 个插值点明细') >= 0, '缺少等码率明细表');
-  assert.strictEqual(page.chapterLabel(flowEntries[matchedIndex]), '10.4');
-
   /* 章内顺序：30 组彩色参考表在前，70 组彩色实测在后 */
   const chapterOrder = flowEntries
     .filter(function (entry) { return entry.chapter === 'matlab'; })
     .map(function (entry) { return page.STEPS[entry.step].id; })
     .join(',');
-  assert.strictEqual(chapterOrder, 'matlabColor,matlabRate,matlabSparsity,matlabMatchedRate',
+  assert.strictEqual(chapterOrder, 'matlabColor,matlabRate',
     'MATLAB 章节点顺序不对');
 });
 

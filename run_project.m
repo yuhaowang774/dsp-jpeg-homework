@@ -36,6 +36,11 @@ qualities = [5 10 20 35 50 65 80 90 95 100];
 matched = compare_matched_rates(measurements);
 writetable(matched,fullfile(outputDirectory,'matched_rate_comparison.csv'));
 plot_experiments(dataset,measurements,outputDirectory);
+% 量化失真实验：固定测试窗只改 QF，量出系数误差、块效应与振铃随步长的走势。
+% 窗口、量化表与 DCT/IDCT 与网页 11 章同源，两边数值应逐项对齐。
+quantDistortion = quant_distortion_experiment( ...
+    fullfile(root,'data','demo_photo_1024_page.png'), ...
+    [5 8 12 16 20 25 32 40 50 65 80 95],outputDirectory);
 % 自编频率加权30组回写网页，供10.1页与逐位断言使用。
 export_color_reference(fullfile(outputDirectory,'color_reference.json'), ...
     fullfile(root,'web','color_reference.js'));
@@ -45,6 +50,7 @@ result.measurements = measurements;
 result.matchedRates = matched;
 result.reference = reference;
 result.tests = testResults;
+result.quantDistortion = quantDistortion;
 result.release = version('-release');
 result.elapsedSeconds = elapsedSeconds;
 save(fullfile(outputDirectory,'experiment_results.mat'),'result');

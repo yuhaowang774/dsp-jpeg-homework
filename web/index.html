@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261130b"></script>
+<script defer src="app.js?v=20261201l"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -229,6 +229,22 @@
     .dct-strips.single .dct-cells span{height:clamp(34px,4.6vh,46px);font-size:12px;border-radius:7px}
   }
   @media (max-width:900px){.dct-strips{grid-template-columns:1fr}}
+  /* 05.2「图像即信号」：缩略图标出这一行，旁边是像素条 + 亮度曲线；
+     先给整行，再收到当前块的 8 个像素，和下方 8 点坐标系连成一条动线 */
+  .src-row-block{margin-bottom:10px}
+  .src-row-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 0 7px;
+    font:600 12.5px/1.4 "Microsoft YaHei",sans-serif;color:#334155}
+  .src-row-head em{font-style:normal;font-weight:400;font-size:11px;color:#94a3b8}
+  .src-row-body{display:flex;align-items:center;gap:12px}
+  .src-row-thumb{flex:0 0 132px;margin:0;display:flex;align-items:center}
+  .src-row-thumb canvas{width:100%;border-radius:9px;background:#eef2f7}
+  .src-row-signal{flex:1 1 auto;min-width:0;margin:0;display:flex;align-items:center}
+  .src-row-signal canvas{width:100%}
+  @media (max-width:760px){
+    .src-row-body{flex-direction:column;align-items:stretch;gap:9px}
+    .src-row-thumb{flex:0 0 auto}
+    .src-row-thumb canvas{width:118px}
+  }
   /* 行列两遍页：底部“当前这一行/列”宽图与上方三张矩阵同宽，图注与读数已移除 */
   .dct-pass-row{margin-top:10px}
   .dct-pass-row canvas{max-width:100%;margin:0 auto}
@@ -270,6 +286,47 @@
   .bit-overview figure{justify-content:flex-start}
   .bit-overview canvas{margin:0 auto}
   .grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  /* 08.2 反量化：2×2 宫格（上排 原始系数 / 量化系数，下排 量化表 / 反量化结果）。
+     列宽取 --dq-cell（由脚本按演示台可用高度算出），整块宫格收紧后居中，
+     方形图正好填满列宽，两图之间不会拉出一大片空白 */
+  .dequant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,var(--dq-cell,380px)));
+    justify-content:center;gap:18px 20px;align-items:start;width:100%}
+  .dequant-grid figcaption{margin-top:7px}
+  /* 11 章量化失真实验：上排 原图 + 三档重建、下排三档误差图 + 读图说明，
+     再接一排四联指标曲线；四列在窄屏塌成两列 */
+  .qfexp{display:flex;flex-direction:column;gap:12px;width:100%}
+  .qfexp-images{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+  .qfexp-images figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
+  .qfexp-images figcaption{margin-top:6px;font-size:12px;line-height:1.45;text-align:center;
+    color:#475569;font-variant-numeric:tabular-nums}
+  .qfexp-legend{padding:10px 13px;border:1px dashed var(--border-soft);border-radius:10px;
+    background:#fbfdff;font-size:12px;line-height:1.65;color:#52627a}
+  .qfexp-legend b{color:#334155}
+  .qfexp-charts{margin:0;width:100%}
+  .qfexp-charts figcaption{margin-top:4px;font-size:12px;color:var(--muted);text-align:center}
+  @media (max-width:1100px){.qfexp-images{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:700px){.qfexp-images{grid-template-columns:1fr}}
+  /* 09.1 实验设计页：左侧带 8×8 网格的测试窗 + 右侧“固定什么 / 只变什么”事实卡 +
+     底部四张指标定义卡，一屏讲清实验怎么设计 */
+  .qfdesign{display:flex;flex-direction:column;gap:14px;width:100%}
+  .qfdesign-top{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:18px;align-items:start}
+  .qfdesign-window{margin:0;display:flex;flex-direction:column;align-items:center}
+  .qfdesign-window figcaption{margin-top:7px;font-size:12px;color:#475569;text-align:center}
+  .qfdesign-facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .qfdesign-fact{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--border-soft);
+    border-radius:10px;background:#fbfdff;box-shadow:var(--shadow-sm);min-width:0}
+  .qfdesign-fact b{font-size:12px;color:var(--blue);letter-spacing:.04em}
+  .qfdesign-fact span{font-size:12.5px;line-height:1.55;color:#334155}
+  .qfdesign-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .qfdesign-metric{display:flex;flex-direction:column;gap:5px;padding:11px 13px;border:1px solid var(--border-soft);
+    border-radius:11px;background:#fff;box-shadow:var(--shadow-sm);min-width:0}
+  .qfdesign-metric b{font-size:12.5px;color:var(--text)}
+  .qfdesign-metric code{font-family:Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;color:#b45309;
+    background:#fff6e2;border-radius:4px;padding:2px 5px;word-break:break-word}
+  .qfdesign-metric span{font-size:12px;color:#64748b}
+  @media (max-width:1100px){.qfdesign-top{grid-template-columns:1fr}
+    .qfdesign-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:700px){.qfdesign-facts,.qfdesign-metrics{grid-template-columns:1fr}}
   /* 03.1 整幅图 RGB → YCbCr：三列网格。
      第一列上排原图、下排 Y 分量（原图压在 Y 头上），公式横跨第二、三列，落在 Cb/Cr 上方 */
   .ycc-board{display:grid;grid-template-columns:var(--ycc-cols,repeat(3,minmax(0,1fr)));
@@ -363,6 +420,26 @@
   .sub-compare canvas{margin:0 auto}
   .sub-compare figcaption{text-align:center}
   .sub-compare .note{margin:9px 0 0;line-height:1.6}
+  /* 04.1 数据量账单：三个分量各存多少样本，复刻讲义「图 1」的 6/12 = 50% */
+  .sub-budget{margin-top:12px;padding-top:11px;border-top:1px dashed #e2e8f0}
+  .sub-budget-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px}
+  .sub-budget-head span{font-weight:400;color:var(--muted);font-size:11.5px}
+  .sub-budget-body{display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap}
+  .sub-budget-shots{display:flex;gap:12px}
+  .sub-budget-shot{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .sub-budget-shot span{font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .sub-budget canvas{display:block;border-radius:5px;background:#eef2f7}
+  .sub-budget-table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .sub-budget-table th,.sub-budget-table td{padding:3px 12px;text-align:center;white-space:nowrap}
+  .sub-budget-table thead th{font-size:11px;font-weight:600;color:var(--muted);padding-bottom:3px}
+  .sub-budget-table tbody th{font-size:11.5px;font-weight:500;color:var(--muted);text-align:right}
+  .sub-budget-table td{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;color:#152033}
+  /* 合计条吃掉剩余宽度：右端不留一块空白，与讲义「Final total size」的位置呼应 */
+  .sub-budget-total{display:flex;align-items:center;gap:6px 12px;flex:1 1 320px;min-width:0;flex-wrap:wrap;padding:9px 16px;border-radius:12px;background:#f4f8ff;border:1px solid #dbe7fb}
+  .sub-budget-total span{font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .sub-budget-total b{font-family:Consolas,"Cascadia Mono",monospace;font-size:14px;color:#152033;white-space:nowrap}
+  .sub-budget-total i{font-style:normal;font-weight:700;font-size:21px;line-height:1.15;color:var(--blue)}
+  .sub-budget-total em{flex:1 1 150px;min-width:0;font-style:normal;font-size:11px;line-height:1.5;color:#475569}
   /* 两幅并排：等宽列 + 同一个尺寸上限，左右画面大小、标题位置完全对齐 */
   .freq-region-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start;margin:0 auto 16px;max-width:1260px}
   .freq-pane{display:flex;flex-direction:column;min-width:0}
@@ -396,8 +473,6 @@
   /* 10.2–10.4 的结论条：一页只留一句结论，数字由 JS 按实测数据现算，避免写死 */
   .matlab-takeaway{display:flex;align-items:flex-start;gap:9px;margin:10px 0 0;padding:9px 12px;border-left:3px solid #0f766e;border-radius:0 9px 9px 0;background:#f0fdfa;color:#134e4a;font-size:12.5px;line-height:1.65}
   .matlab-takeaway b{flex:none;font-size:11.5px;letter-spacing:.02em;color:#0f766e;padding-top:1px}
-  /* 08.4 里合并进来的二次压缩：两图并排即可，不再单独占一整页 */
-  .second-pass-grid{display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:12px;justify-content:center;margin-top:10px}
   .matlab-ref-scroll{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}
   .matlab-ref table{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
   .matlab-ref th,.matlab-ref td{padding:5px 8px;text-align:right;border-bottom:1px solid #eef2f7;white-space:nowrap}
@@ -521,10 +596,16 @@
      重复的进度条与汇总卡已移除；没有画布可缩，所以不走演示台默认的垂直居中。 */
   .stage.decode-view>:first-child{margin-top:0}
   .stage.decode-view>:last-child{margin-bottom:0}
-  .decode-layout{display:flex;flex-direction:column;justify-content:space-between;gap:14px;width:100%;flex:1;min-height:0}
+  .decode-layout{display:flex;flex-direction:column;justify-content:space-between;gap:12px;width:100%;flex:1;min-height:0}
   .decode-stats,.decode-symbols,.decode-stream,#decodeReadout{width:100%}
-  .decode-stats,.decode-symbols,.decode-stream{max-width:1360px;margin-left:auto;margin-right:auto}
+  .decode-stats,.decode-symbols,.decode-stream,.decode-summary{max-width:1360px;margin-left:auto;margin-right:auto}
   .decode-stats{margin-top:0}
+  /* 一句话总结：整页的动线先给结论，下面三段再逐层展开 */
+  .decode-summary{margin:0;padding:8px 14px;border:1px solid #dbe6f7;border-left:3px solid var(--blue);
+    border-radius:10px;background:linear-gradient(100deg,#eef4ff,#fbfdff);
+    font-size:13px;line-height:1.7;color:#334155}
+  .decode-summary code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px;font-weight:700;
+    color:#b45309;background:#fff6e2;border-radius:3px;padding:0 4px}
   /* 逐符号读法：沿用 07.3 熵编码的码字格，静态展示整块解码结果 */
   .decode-symbols{margin-top:0;padding:12px 15px 13px;border:1px solid var(--border-soft);
     border-radius:12px;background:#fbfdff;box-shadow:var(--shadow-sm)}
@@ -710,7 +791,6 @@
   }
   @media (max-width:700px){
     .grid-2,.grid-3,.grid-4{grid-template-columns:1fr}
-    .second-pass-grid{grid-template-columns:minmax(0,100%)}
     .quant-grid{grid-template-columns:1fr}
     .dct-coeff-layout{grid-template-columns:1fr}
     .dct-2d-top,.dct-shift-row,.dct-rebuild-row4{grid-template-columns:1fr}

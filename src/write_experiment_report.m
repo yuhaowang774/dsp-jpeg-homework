@@ -19,6 +19,13 @@ fprintf(fileId,'  另加 MATLAB imwrite 基线 %d 组，共 %d 组。\n',height(
 fprintf(fileId,'- imwrite 不暴露采样因子，其实际采样由生成的 SOF0 段解析：%s。\n', ...
     strjoin(unique(imwriteRows.Subsampling),' / '));
 fprintf(fileId,'- 自编链路：RGB→YCbCr、色度下采样、8×8分块、DCT、量化、Zigzag、差分/游程/Huffman、JFIF写入及独立文件解码。\n\n');
+% 量化失真实验（src/quant_distortion_experiment.m）：文件存在才写进纪要，不编造。
+quantFile = fullfile(outputDirectory,'quant_distortion.csv');
+if isfile(quantFile)
+    quantDistortion = readtable(quantFile);
+else
+    quantDistortion = table();
+end
 
 fprintf(fileId,'## 校验结果\n\n');
 fprintf(fileId,'- %d组边界往返测试通过（非8倍数尺寸、极端亮度、随机纹理、ZRL、FF填充、截断文件）。\n',height(tests));
@@ -82,6 +89,16 @@ for subsampling = unique(matched.Subsampling,'stable')'
         min(subset.DeltaPSNR),max(subset.DeltaPSNR));
 end
 fprintf(fileId,'- QF 只是量化表的缩放因子，不是画质百分比；QF=100 仍有取整损失。\n');
+if ~isempty(quantDistortion)
+    fprintf(fileId,['- 量化失真实验（%d档，固定192×192窗口只改QF）：QF从%d降到%d，' ...
+        '系数RMS误差%.2f→%.2f，PSNR %.2f→%.2f dB，块效应台阶%.2f→%.2f级，' ...
+        '振铃过冲%.2f→%.2f级；步长变大，四条指标一起恶化。\n'], ...
+        height(quantDistortion),quantDistortion.Quality(end),quantDistortion.Quality(1), ...
+        quantDistortion.CoefRms(end),quantDistortion.CoefRms(1), ...
+        quantDistortion.PSNR(end),quantDistortion.PSNR(1), ...
+        quantDistortion.Blockiness(end),quantDistortion.Blockiness(1), ...
+        quantDistortion.Ringing(end),quantDistortion.Ringing(1));
+end
 fprintf(fileId,'\n## 解释口径与限制\n\n');
 fprintf(fileId,'1. 压缩比=原始RGB字节数（宽×高×3）/JPEG完整文件字节数；没有以PNG大小或零系数比例替代。\n');
 fprintf(fileId,'2. 净熵位数、填充字节和文件头另列在CSV中；小图可能因文件头而膨胀。\n');
@@ -96,7 +113,11 @@ fprintf(fileId,'## 产物索引\n\n');
 fprintf(fileId,'- measurements.csv：完整实测数据（%d组）。\n',height(measurements));
 fprintf(fileId,'- color_reference.json：自编频率加权30组，供网页逐位对照。\n');
 fprintf(fileId,'- matched_rate_comparison.csv：等码率插值比较（%d点）。\n',height(matched));
-fprintf(fileId,'- figures/：5组PNG和PDF图。\n');
+if ~isempty(quantDistortion)
+    fprintf(fileId,'- quant_distortion.csv：量化失真实验（%d档，系数误差/PSNR/块效应/振铃）。\n', ...
+        height(quantDistortion));
+end
+fprintf(fileId,'- figures/：6组PNG和PDF图。\n');
 fprintf(fileId,'- encoded_color/：%d个真实JPEG文件。\n',numel(dir(fullfile(outputDirectory,'encoded_color','*.jpg'))));
 fprintf(fileId,'- tests/test_results.csv：%d组边界往返测试明细。\n',height(tests));
 fprintf(fileId,'- experiment_results.mat：结构化结果。\n');

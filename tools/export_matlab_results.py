@@ -22,6 +22,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 MEASUREMENTS = os.path.join(ROOT, 'results', 'measurements.csv')
 MATCHED_RATE = os.path.join(ROOT, 'results', 'matched_rate_comparison.csv')
+QUANT_DISTORTION = os.path.join(ROOT, 'results', 'quant_distortion.csv')
 DIGEST = os.path.join(ROOT, 'results', '第一轮实验纪要.md')
 OUTPUT = os.path.join(ROOT, 'web', 'matlab_results.js')
 
@@ -133,6 +134,32 @@ def read_matched_rate():
     return rows
 
 
+def read_quant_distortion():
+    """11 章同款的量化失真实验（src/quant_distortion_experiment.m）：12 档 × 四条指标。
+
+    文件缺失时返回 None，前端会提示“未生成”，不阻断其余数据的导出。
+    """
+    if not os.path.exists(QUANT_DISTORTION):
+        return None
+    rows = []
+    with open(QUANT_DISTORTION, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            rows.append({
+                'quality': int(record['Quality']),
+                'coefRms': round_number(record['CoefRms'], 4),
+                'psnr': round_number(record['PSNR'], 4),
+                'blockiness': round_number(record['Blockiness'], 4),
+                'ringing': round_number(record['Ringing'], 4),
+                'maxError': round_number(record['MaxError'], 4),
+            })
+    rows.sort(key=lambda row: row['quality'])
+    return {
+        'source': 'results/quant_distortion.csv',
+        'size': 192,
+        'rows': rows,
+    }
+
+
 def main():
     meta = read_digest()
     rows = read_measurements()
@@ -146,6 +173,7 @@ def main():
         'source': {
             'measurements': 'results/measurements.csv',
             'matchedRate': 'results/matched_rate_comparison.csv',
+            'quantDistortion': 'results/quant_distortion.csv',
             'digest': 'results/第一轮实验纪要.md',
         },
         'environment': meta['environment'],
@@ -158,6 +186,7 @@ def main():
         'qualities': sorted({row['quality'] for row in rows}),
         'rows': rows,
         'matchedRate': matched,
+        'quantDistortion': read_quant_distortion(),
     }
 
     text = ('/* 由 tools/export_matlab_results.py 从 results/*.csv 自动生成，请勿手工修改。 */\n'
