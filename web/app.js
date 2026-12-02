@@ -4701,23 +4701,12 @@
     };
   }
 
-  /* scale 与 QF 的换挡关系，页面上要直接读出来 */
-  function qualityScale(quality) {
-    return quality < 50 ? Math.floor(5000 / quality) : 200 - 2 * quality;
-  }
-
-  /* 右侧 QF 面板：只有一条拉杆，配 scale / 平均步长 / 置零三个即时读数 */
+  /* 页面底部的 QF 拉杆：只有标题、当前读数与一条滑杆，只占一行高度 */
   function quantQfPanelMarkup() {
     return '<aside class="quant-qf" aria-label="质量因子 QF 对量化的影响">' +
       '<div class="qf-head"><h3>质量因子 QF</h3><span>QF =<b id="qfHeadValue">' + state.Q + '</b></span></div>' +
       '<label class="qf-range"><input type="range" id="quantQfRange" min="1" max="100" step="1" value="' + state.Q +
       '" aria-label="质量因子 QF，1 到 100"><span class="qf-ends"><em>1 最粗</em><em>100 最细</em></span></label>' +
-      '<div class="qf-meta">' +
-      '<div><span>scale</span><b id="qfScale">' + qualityScale(state.Q) + '</b></div>' +
-      '<div><span>平均步长</span><b id="qfMean">—</b></div>' +
-      '<div><span>置零</span><b id="qfZeros">—</b></div>' +
-      '</div>' +
-      '<p>拖动即重算左边四张图：q 变大 → 半个步长 q/2 变大 → 更多格落进置零区。</p>' +
       '</aside>';
   }
 
@@ -4915,9 +4904,6 @@
       if (node) node.textContent = text;
     };
     setText('qfHeadValue', String(state.Q));
-    setText('qfScale', String(qualityScale(state.Q)));
-    setText('qfMean', view.mean.toFixed(1));
-    setText('qfZeros', view.zeros + ' / 64');
     /* 统计卡（在下方面板里）跟着同一个 QF 走 */
     setText('qfFootQuality', String(state.Q));
     setText('qfFootRange', view.minimum + '–' + view.maximum);
@@ -5575,9 +5561,20 @@
     }
     if (headBits > 0 && headBits === bits.length) html += '</span>';
     const stats = state.encoded.stats;
+    /* 同一批符号「不查 Huffman 表」要写多少位：DC 只写 4 位类别、AC 写 run 与 size 各 4 位，
+       幅值位两边一样多。用来把「查表省了多少」直接摆出来。 */
+    const rawBits = block.symbols.reduce(function (total, symbol) {
+      if (symbol.kind === 'DC') return total + 4 + symbol.amplitude.length;
+      if (symbol.kind === 'AC') return total + 8 + symbol.amplitude.length;
+      return total + 8;
+    }, 0);
+    const savedBits = rawBits - bits.length;
+    const savedShare = rawBits > 0 ? Math.round(100 * savedBits / rawBits) : 0;
     return '<div class="huff-stream">' +
       '<div class="huff-stream-head">编码后的数据：' + block.symbols.length +
-      ' 个符号首尾相接 → <b>' + bits.length + ' bit</b>，原样写进码流</div>' +
+      ' 个符号首尾相接 → <b>' + bits.length + ' bit</b>，原样写进码流' +
+      '<span class="huff-compare">不查 Huffman 表：<b>' + rawBits + ' bit</b> → 查表后：<b>' +
+      bits.length + ' bit</b>，省 <b>' + savedShare + '%</b></span></div>' +
       '<div class="huff-bitline">' + html + '</div>' +
       '<p class="huff-legend">' +
       '<span class="lg-c"><i></i>Huffman 码字</span>' +

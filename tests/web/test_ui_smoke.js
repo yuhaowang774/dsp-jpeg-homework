@@ -417,7 +417,9 @@ test('量化页：QF 拉杆联动四宫格与置零读数', function () {
   goTo(quantIndex);
   const html = store.stage.innerHTML;
   assert.ok(html.indexOf('quantQfRange') >= 0, '缺少 QF 拉杆');
-  assert.ok(html.indexOf('qfScale') >= 0, '缺少 scale 读数');
+  assert.ok(html.indexOf('qf-meta') < 0 && html.indexOf('qfScale') < 0,
+    'QF 面板只留拉杆：不应再有 scale / 平均步长 / 置零 三个读数卡');
+  assert.ok(html.indexOf('拖动即重算') < 0, 'QF 面板只留拉杆：不应再有拖动说明文字');
   assert.ok(html.indexOf('qfMini0') < 0 && html.indexOf('qfCurve') < 0, 'QF 面板应只留拉杆，不再画三档小图与曲线');
   function zerosAt() {
     const matched = /置零系数<\/span><b>(\d+) \/ 64/.exec(store.stepParams.innerHTML);

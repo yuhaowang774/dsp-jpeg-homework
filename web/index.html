@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261201l"></script>
+<script defer src="app.js?v=20261202b"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -35,7 +35,8 @@
     --dur-fast:160ms; --dur-base:260ms; --dur-slow:380ms;
     /* 量化页四宫格：图块边长与宫格总宽联动，宫格在首屏里铺开；
        算式区不在演示台内，而是挂在下方说明面板里，滚动才看见。 */
-    --quant-tile:clamp(210px,36vh,400px);
+    /* 四宫格要让出底部 QF 拉杆约 95px 的高度，比原来少 48px 才不会把演示台顶出首屏 */
+    --quant-tile:clamp(200px,calc(36vh - 48px),400px);
     --quant-grid-w:calc(var(--quant-tile) * 2 + 82px);
     /* 演示台与说明面板共用的列宽上限：两者始终同宽、同边距，
        换分辨率（1080p / 1440p / 4K）时左右边缘都不会错开 */
@@ -395,31 +396,24 @@
     .ycc-eq{gap:7px 8px}
     .ycc-formula-note{font-size:11.5px}
   }
-  /* 量化页：左边四宫格（F → q → 商 → Fq），右边一条 QF 拉杆；
+  /* 量化页：四宫格（F → q → 商 → Fq）占满主区，底部只留一条紧凑的 QF 拉杆；
      算式区仍挂在下方说明面板里，滚动才看见 */
-  .quant-layout{display:flex;align-items:center;justify-content:center;gap:18px;width:100%;margin:0 auto}
+  .quant-layout{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;width:100%;margin:0 auto}
   .quant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,calc(var(--quant-tile) + 34px)));justify-content:center;align-content:center;gap:16px 24px;align-items:start;width:100%;max-width:var(--quant-grid-w);margin:0 auto}
-  /* 拉杆面板与宫格同排时，宫格的 margin:auto 会吞掉主轴剩余空间，把面板顶到最右侧 */
-  .quant-layout>.quant-grid{margin:0}
   .quant-grid figure{display:flex;flex-direction:column;align-items:center;width:100%;min-width:0}
   /* setupCanvas 会给每块画布写行内 max-width，这一页的图块尺寸统一由宫格变量决定，覆盖它 */
   .quant-grid canvas{width:100%;max-width:var(--quant-tile)!important;margin:0 auto}
   .quant-grid figcaption{text-align:center;line-height:1.45;margin-top:8px}
-  /* QF 面板：一条拉杆 + scale / 平均步长 / 置零 三个即时读数 */
-  .quant-qf{flex:0 0 clamp(268px,22vw,320px);display:flex;flex-direction:column;gap:9px;min-width:0;
-    background:#f8fafc;border:1px solid #e3eaf4;border-radius:14px;padding:13px 15px 14px}
+  /* QF 拉杆：只有一行标题与一条滑杆，拖完即重算四宫格 */
+  .quant-qf{flex:0 0 auto;width:min(640px,100%);display:flex;flex-direction:column;gap:5px;min-width:0;
+    background:#f8fafc;border:1px solid #e3eaf4;border-radius:14px;padding:10px 16px 11px}
   .quant-qf .qf-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
   .quant-qf .qf-head h3{margin:0;font-size:12px;font-weight:700;color:#334155;letter-spacing:.4px}
   .quant-qf .qf-head span{font-size:11px;color:var(--muted)}
   .quant-qf .qf-head b{font:700 17px/1 Consolas,monospace;color:var(--blue);margin-left:2px}
-  .quant-qf p{margin:0;font-size:11.5px;line-height:1.6;color:var(--muted)}
   .qf-range{display:flex;flex-direction:column;gap:1px}
   .qf-range input[type=range]{width:100%;margin:0;accent-color:var(--blue);cursor:pointer}
   .qf-range .qf-ends{display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8}
-  .qf-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-  .qf-meta div{background:#fff;border:1px solid #e6edf6;border-radius:8px;padding:4px 7px;min-width:0}
-  .qf-meta span{display:block;font-size:10px;color:var(--muted);white-space:nowrap}
-  .qf-meta b{display:block;font:700 12px/1.5 Consolas,monospace;color:#152033;white-space:nowrap}
   /* 说明面板里的算例区：横跨三列，与上方说明之间用一条虚线隔开 */
   .panel-quant{grid-column:1/-1;margin-top:18px;padding-top:14px;border-top:1px dashed #e2e8f0}
   .panel-quant .quant-work{max-width:1040px;margin:0 auto}
@@ -588,6 +582,10 @@
   .huff-stream{margin-top:12px;padding:9px 13px 10px;border:1px solid var(--border-soft);border-radius:11px;background:#fbfdff}
   .huff-stream-head{font-size:12.5px;color:#475569;margin-bottom:5px}
   .huff-stream-head b{color:var(--text);font-variant-numeric:tabular-nums}
+  /* 「不查表 vs 查表」的位数对照：贴在标题行右端，不额外占高度 */
+  .huff-compare{float:right;margin-left:12px;padding:1px 10px;border:1px solid #bbf7d0;border-radius:999px;
+    background:#ecfdf5;color:#0f766e;font-size:12px;white-space:nowrap}
+  .huff-compare b{color:#0f766e}
   .huff-bitline{font-family:Consolas,"Cascadia Mono",monospace;font-size:14px;line-height:1.8;
     letter-spacing:.06em;color:#334155;word-break:break-all}
   .huff-bitline .c{color:#1d4ed8;font-weight:700}
@@ -787,10 +785,9 @@
     .dct-rebuild-row4{grid-template-columns:repeat(2,minmax(0,1fr))}
     .idct-detail-row{grid-template-columns:1fr}
   }
-  /* 中等宽度放不下「四宫格 + QF 拉杆」并排：拉杆改到四宫格下方 */
+  /* 中等屏把底部拉杆收窄一点，别贴着四宫格两侧 */
   @media (max-width:1180px){
-    .quant-layout{flex-direction:column;align-items:center;gap:16px}
-    .quant-qf{flex:0 0 auto;width:100%;max-width:420px}
+    .quant-qf{width:min(520px,100%)}
   }
   @media (max-width:900px){
     .source-layout{grid-template-columns:minmax(0,1fr);gap:14px}
