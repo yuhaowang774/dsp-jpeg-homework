@@ -41,6 +41,10 @@ plot_experiments(dataset,measurements,outputDirectory);
 quantDistortion = quant_distortion_experiment( ...
     fullfile(root,'data','demo_photo_1024_page.png'), ...
     [5 8 12 16 20 25 32 40 50 65 80 95],outputDirectory);
+% 实验三：频带截断。不动量化表，只留左上角 m×m 个低频系数，看画面怎么退成 8×8 马赛克。
+% 与网页 11 章的 bandLimitPlane() 同源，两边 PSNR 应逐档相同。
+bandLimit = band_limit_experiment( ...
+    fullfile(root,'data','demo_photo_1024_page.png'),1:7,outputDirectory);
 % 自编频率加权30组回写网页，供10.1页与逐位断言使用。
 export_color_reference(fullfile(outputDirectory,'color_reference.json'), ...
     fullfile(root,'web','color_reference.js'));
@@ -51,6 +55,7 @@ result.matchedRates = matched;
 result.reference = reference;
 result.tests = testResults;
 result.quantDistortion = quantDistortion;
+result.bandLimit = bandLimit;
 result.release = version('-release');
 result.elapsedSeconds = elapsedSeconds;
 save(fullfile(outputDirectory,'experiment_results.mat'),'result');

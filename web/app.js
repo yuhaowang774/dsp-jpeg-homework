@@ -1480,7 +1480,33 @@
     /* 22：原 09.3「MATLAB 交叉验证」已下线；保留下标占位 */
     { id: 'qfVerify', short: '交叉验证（已下线）', tag: '实验 03', title: '已下线',
       lead: '', principle: '', formula: '', tips: [],
-      params: function () { return []; }, tools: function () { return ''; } }
+      params: function () { return []; }, tools: function () { return ''; } },
+    /* 23：11 章 频带截断（实验三）——不动量化表，直接把 m×m 之外的高频系数清零 */
+    {
+      id: 'bandLimit', short: '频带截断', tag: '实验 03',
+      title: '频带截断：64 个系数只留左上角 m×m 个',
+      lead: '不动量化表，直接把高频系数清零：m 越小，留下的低频项越少，画面就从清晰一路退成 8×8 马赛克。',
+      principle: '<p><b>换一种“丢法”。</b>前面几章靠量化表把高频系数四舍五入成 0；这一页更直接——把 m×m 之外的系数一律按 0 处理，只看“丢了多少项”会丢成什么样。</p>' +
+        '<p><b>为什么砍右下角。</b>8×8 DCT 把能量集中在左上角：DC 管整块平均亮度，越往右下频率越高、能量越少。只留左上角 m×m 个，相当于给每块套一个固定的低通。</p>' +
+        '<p><b>看得见的结果。</b>m = 1 时整块只剩一个数，8×8 块内所有像素相同——画面立刻变成 8×8 马赛克；m = 4 时轮廓与大致颜色已经回来；m = 8 就是原图。</p>',
+      formula: '只保留 u &lt; m 且 v &lt; m 的系数，共 m² 个\n其余 64 − m² 项置 0，再逐块 IDCT\n保留比例 = m² / 64\nm = 1 → 1 项（只剩 DC）\nm = 4 → 16 项（25%）\nm = 8 → 64 项（100%），PSNR = ∞',
+      tips: [
+        'm 每加 1，保留项数按平方涨：1 → 4 → 9 → 16',
+        'm = 1 时每块只剩一个灰度，8×8 方格最扎眼',
+        'PSNR 只认数值差：马赛克和整体发糊在数值上可能差不多',
+        '这一页不动量化表，“坏”的形状与 06 量化页不一样'
+      ],
+      params: function () {
+        const data = bandLimitedData();
+        return [
+          ['保留项数', data.rows.map(function (row) { return row.order * row.order + ' 项'; }).join(' / ')],
+          ['保留比例', data.rows.map(function (row) { return (100 * row.keepShare).toFixed(1) + '%'; }).join(' / ')],
+          ['PSNR / dB', data.rows.map(function (row) { return row.psnr.toFixed(2); }).join(' / ')],
+          ['对照', 'm = 8 全保留 → PSNR = ∞']
+        ];
+      },
+      tools: function () { return ''; }
+    }
   ];
 
   const FLOW_OVERRIDES = {
@@ -6225,33 +6251,69 @@
     if (at5) callout(visualScales, at5, 'ringing', 'QF 5 · ' + at5.ringing.toFixed(1) + ' 级', 'left');
   }
 
-  /* 09.1 两档放大：整幅原图 + QF 50 / 5 重建，不再画误差图 */
-  function drawQfDistortion(data, shown) {
-    const size = data.size;
-    const cap = qfExpCellCap();
-    const source = setupCanvas('qfSource', size, size, cap);
-    if (source) drawRGBInto(source, data.rgb, size, size);
-    shown.forEach(function (row) {
-      const recon = setupCanvas('qfRecon' + row.quality, size, size, cap);
-      if (recon) drawRGBInto(recon, row.rgb, size, size);
+  /* 实验页顶部的实验名标签：09 章两页同属实验一，10 章是实验二，截图一看就知道在讲哪条实验 */
+  function experimentChip(code, name, note) {
+    return '<div class="exp-chip"><b>' + escapeHTML(code) + '</b><span>' + escapeHTML(name) + '</span>' +
+      (note ? '<em>' + escapeHTML(note) + '</em>' : '') + '</div>';
+  }
+
+  /* 09.1 一张图看两档：整幅彩色图竖切三份，左 = 原图、中 = QF 50、右 = QF 5。
+     三段取的是同一张照片的不同竖条，拼起来仍是一幅完整画面，但每段的量化质量不同。
+     尺寸按演示台可用高度定，方形画布尽量占满，不再并排三张缩小的图。 */
+  function qfSplitSize() {
+    const byHeight = Math.floor(stageViewportHeight() - 132);
+    const byWidth = Math.floor(Math.min(window.innerWidth || 1280, 1600) * 0.62);
+    return Math.max(220, Math.min(byHeight, byWidth, 900));
+  }
+
+  function drawQfSplit(target, data) {
+    const ctx = target.ctx;
+    const size = target.w;
+    const third = size / 3;
+    const parts = [data.rgb].concat(data.rows.map(function (row) { return row.rgb; }));
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    parts.forEach(function (rgb, index) {
+      const offscreen = offscreenTarget(data.size, data.size);
+      const imageData = offscreen.imageData;
+      if (rgb.length < imageData.data.length) imageData.data.fill(0);
+      imageData.data.set(rgb);
+      offscreen.ctx.putImageData(imageData, 0, 0);
+      const strip = data.size / 3;
+      ctx.drawImage(offscreen.canvas, index * strip, 0, strip, data.size,
+        index * third, 0, third, size);
     });
+    /* 两条白色分隔线：投影上也一眼能看出三段的分界 */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.96)';
+    ctx.lineWidth = Math.max(2, size / 430);
+    [1, 2].forEach(function (k) {
+      ctx.beginPath();
+      ctx.moveTo(third * k, 0);
+      ctx.lineTo(third * k, size);
+      ctx.stroke();
+    });
+    ctx.restore();
   }
 
   function renderQfDistortionStep() {
     const data = qfFullDistortionData();
-    const shown = data.rows;
-    const compare = shown.map(function (row) {
-      return figure('qfRecon' + row.quality, 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB');
-    }).join('');
+    const size = qfSplitSize();
+    const labels = ['原图（无量化）'].concat(data.rows.map(function (row) {
+      return 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB';
+    }));
     stage.innerHTML = '<div class="qfexp">' +
-      '<div class="qfexp-images">' +
-      figure('qfSource', '原图（无量化）· ' + data.size + '×' + data.size) +
-      compare +
-      '<div class="qfexp-legend"><b>怎么读这组对照</b><br>三张都是彩色整图，只改 QF：QF 50 基本干净，QF 5 天空成片方块、山脊糊开。' +
-      '<br>平滑区的<b>方格</b>就是块效应，强边缘外侧的<b>灰白偏差</b>就是边缘糊。这一页只回答“看得见的坏长什么样”，下一页把它们量出来。</div>' +
+      experimentChip('实验一', '量化失真实验', '整幅 1024 彩色图 · 只变 QF：看“看得见的坏”') +
+      '<div class="qf-split" style="width:' + size + 'px">' +
+      '<canvas id="qfSplit" style="width:' + size + 'px" role="img" aria-label="同一张 ' +
+      data.size + '×' + data.size + ' 彩色图竖切三份：左段为原图，中段 QF 50，右段 QF 5"></canvas>' +
+      '<div class="qf-split-caption">' + labels.map(function (text) {
+        return '<span>' + escapeHTML(text) + '</span>';
+      }).join('') + '</div>' +
       '</div>' +
       '</div>';
-    drawQfDistortion(data, shown);
+    const target = setupCanvas('qfSplit', size, size, size);
+    if (target) drawQfSplit(target, data);
   }
 
   /* 09.2：两张图 + 一句话结论；四组指标不再堆在页脚，只在图上标出两个读数 */
@@ -6261,6 +6323,7 @@
     const at50 = rows.filter(function (row) { return row.quality === 50; })[0] || rows[0];
     const at5 = rows[0];
     stage.innerHTML = '<div class="qfexp">' +
+      experimentChip('实验一', '量化失真实验', '同一块 192×192 测试窗 · 12 档 QF：把坏量出来') +
       '<figure class="qfexp-charts">' + canvasTag('qfChart', '画质与可见失真随 QF 的变化') +
       '<figcaption>左：画质（PSNR）；右：方块与边缘糊，两条线共用灰度级纵轴</figcaption></figure>' +
       matlabTakeawayHTML('结论', 'QF 从 ' + at50.quality + ' 降到 ' + at5.quality + '：画质 ' +
@@ -6270,7 +6333,8 @@
         '<b>量化越粗，画质越差，方块和边缘糊越明显。</b>') +
       '<div class="qfexp-legend"><b>怎么读</b><br>横轴都是 QF，越往左量化越粗。左线越低越差；右边两条线越高，肉眼看到的方块和边缘糊越多。</div>' +
       '</div>';
-    const target = setupCanvas('qfChart', 1200, 430);
+    /* 430 → 400：顶部多了一条实验名标签，图上不放高一点，1280×720 会顶出首屏 */
+    const target = setupCanvas('qfChart', 1200, 400);
     if (target) drawQuantStory(target, rows);
   }
 
@@ -6618,29 +6682,133 @@
     const data = colorReferenceData();
     const caption = '同一张 1024×1024 风景照片的 30 组实测：左 = 画质随文件码率的变化，右 = 同一 QF 下三种采样的体积比。';
     let takeaway = '';
-    let note = '未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。';
+    /* 数据来源那行不再显示（答辩页只看结论）；只有数据缺失时才把补救提示留在页面上 */
+    let missing = '<p class="note">未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。</p>';
     if (data) {
       const qualities = data.reference.qualities;
       const midQuality = qualities.indexOf(50) >= 0 ? 50 : qualities[Math.floor(qualities.length / 2)];
       const midBase = colorCaseAt(data, midQuality, '444');
       const midSmall = colorCaseAt(data, midQuality, '420');
-      note = '数据来源：<code>src/run_color_experiment.m</code> → <code>web/color_reference.js</code>' +
-        (data.reference.generatedAt
-          ? '（' + escapeHTML(data.reference.generatedAt) + '，MATLAB ' + escapeHTML(data.reference.generatedBy || '') + '）'
-          : '') + '。';
+      missing = '';
       if (midBase && midSmall) {
         takeaway = matlabTakeawayHTML('结论', '同一 QF = ' + midQuality + '：4:2:0 的文件只有 4:4:4 的 ' +
           (100 * midSmall.fileBytes / midBase.fileBytes).toFixed(0) + '%，画质只低 ' +
           (midBase.psnr - midSmall.psnr).toFixed(1) + ' dB。<b>少采颜色，文件明显变小，画质几乎不变。</b>');
       }
     }
-    stage.innerHTML = matlabLegendHTML(MATLAB_SUBSAMPLING_STYLE) +
+    stage.innerHTML = experimentChip('实验二', '彩色率失真实验',
+      'QF 5–100 × 4:4:4 / 4:2:2 / 4:2:0 · 30 组实测') +
+      matlabLegendHTML(MATLAB_SUBSAMPLING_STYLE) +
       '<figure>' + canvasTag('matlabColorChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
-      takeaway + '<p class="note">' + note + '</p>';
+      takeaway + missing;
     if (!data) return;
     const narrow = SMALL_SCREEN;
     drawColorCostPanels(setupCanvas('matlabColorChart', narrow ? 420 : 900, narrow ? 700 : 350),
       data, narrow ? 1 : 2);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 11 章 实验三：频带截断（只留左上角 m×m 个低频系数）                  */
+  /* 与 src/band_limit_experiment.m 同源：同样的 YCbCr、DCT/IDCT、取整。   */
+  /* ------------------------------------------------------------------ */
+
+  let bandLimitCache = null;
+
+  /* 逐块把 8×8 的 DCT 系数按 m×m 截断后反变换，返回整幅亮度面 */
+  function bandLimitPlane(plane, width, height, order) {
+    const out = new Float32Array(width * height);
+    const block = new Float64Array(64);
+    for (let blockY = 0; blockY < height; blockY += 8) {
+      for (let blockX = 0; blockX < width; blockX += 8) {
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            block[y * 8 + x] = plane[(blockY + y) * width + blockX + x] - 128;
+          }
+        }
+        const coefficients = Codec.dct2(block);
+        for (let u = 0; u < 8; u++) {
+          for (let v = 0; v < 8; v++) {
+            if (u >= order || v >= order) coefficients[u * 8 + v] = 0;
+          }
+        }
+        const spatial = Codec.idct2(coefficients);
+        for (let y = 0; y < 8; y++) {
+          for (let x = 0; x < 8; x++) {
+            /* idct2 与 dct2 同样按 y*8+x（行优先）索引，与 MATLAB jpeg_idct_web 的 spatial(y,x) 对齐 */
+            out[(blockY + y) * width + blockX + x] = clamp(Math.round(spatial[y * 8 + x] + 128), 0, 255);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function bandLimitedData() {
+    if (bandLimitCache) return bandLimitCache;
+    const sample = samples[0];
+    const rgb = sampleRGB(sample);
+    const width = sample.width;
+    const height = sample.height;
+    const planes = Codec.rgbToYCbCr(rgb, width, height);
+    const orders = [1, 2, 4];
+    const rows = orders.map(function (order) {
+      const recon = bandLimitPlane(planes.y, width, height, order);
+      const out = Codec.ycbcrToRgb(recon, planes.cb, planes.cr, width, height);
+      return {
+        order: order,
+        keepCount: order * order,
+        keepShare: order * order / 64,
+        rgb: out,
+        psnr: Codec.psnr(rgb, out)
+      };
+    });
+    bandLimitCache = { width: width, height: height, rgb: rgb, rows: rows };
+    return bandLimitCache;
+  }
+
+  /* 方块尺寸按演示台可用高度算：2×2 排布 + 一行结论 */
+  function bandTileSize() {
+    const byHeight = Math.floor((stageViewportHeight() - 250) / 2);
+    const byWidth = Math.floor(Math.min(window.innerWidth || 1280, 1600) * 0.23);
+    return Math.max(140, Math.min(byHeight, byWidth, 430));
+  }
+
+  function renderBandLimitStep() {
+    const data = bandLimitedData();
+    const size = bandTileSize();
+    const byOrder = {};
+    data.rows.forEach(function (row) { byOrder[row.order] = row; });
+    const tiles = [
+      { id: 'bandFull', caption: 'm = 8 · 保留 64 项（原图）', rgb: data.rgb },
+      { id: 'band4', caption: 'm = 4 · 保留 16 项 · ' + byOrder[4].psnr.toFixed(1) + ' dB', rgb: byOrder[4].rgb },
+      { id: 'band2', caption: 'm = 2 · 保留 4 项 · ' + byOrder[2].psnr.toFixed(1) + ' dB', rgb: byOrder[2].rgb },
+      { id: 'band1', caption: 'm = 1 · 只剩 DC · ' + byOrder[1].psnr.toFixed(1) + ' dB', rgb: byOrder[1].rgb }
+    ];
+    /* 全图缩到 400px 时 8×8 块只有 3px，方块看不出来：四张都取同一块 256×256 局部放大，
+       每一格 8×8 占 12.5px，马赛克一眼可见。PSNR 仍是整幅图算的。 */
+    const cropSize = Math.round(data.width / 4);
+    const cropRegion = {
+      x: Math.round((data.width - cropSize) / 2 / 8) * 8,
+      y: Math.round((data.height - cropSize) / 2 / 8) * 8 + 96,
+      size: cropSize
+    };
+    stage.innerHTML = '<div class="qfexp">' +
+      experimentChip('实验三', '频带截断实验',
+        '同一块 ' + cropSize + '×' + cropSize + ' 局部 · 只留前 m×m 个低频系数') +
+      '<div class="band-grid" style="width:' + (size * 2 + 20) + 'px">' +
+      tiles.map(function (tile) {
+        return '<figure><canvas id="' + tile.id + '" style="width:' + size + 'px"></canvas>' +
+          '<figcaption>' + escapeHTML(tile.caption) + '</figcaption></figure>';
+      }).join('') +
+      '</div>' +
+      matlabTakeawayHTML('结论', '只留 1 项（' + (100 * byOrder[1].keepShare).toFixed(1) +
+        '%）时画面退成 8×8 马赛克，PSNR 只剩 ' + byOrder[1].psnr.toFixed(1) +
+        ' dB；留到 4×4（25%）轮廓和颜色就基本回来了。<b>低频项承担了绝大部分信息，这就是 JPEG 敢把高频大量置零的原因。</b>') +
+      '</div>';
+    tiles.forEach(function (tile) {
+      const target = setupCanvas(tile.id, size, size, size);
+      if (target) drawRGBCropInto(target, tile.rgb, data.width, data.height, cropRegion);
+    });
   }
 
   /* 误差图默认画「原始 vs 解码重建」并放大 10 倍；比较对象与放大倍数可传入覆盖。 */
@@ -7490,7 +7658,9 @@
     /* 20–21：09 章量化失真实验两页（两档放大 → 一张图看懂） */
     renderQfDistortionStep,
     renderQfCurveStep,
-    function () {} /* 22：09.3 交叉验证已下线，保持下标 */
+    function () {}, /* 22：09.3 交叉验证已下线，保持下标 */
+    /* 23：11 章频带截断（实验三） */
+    renderBandLimitStep
   ];
 
   /* ------------------------------------------------------------------ */
@@ -8619,7 +8789,9 @@
        它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
     { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与边缘细节偏差', code: '09', steps: [20, 21] },
     /* MATLAB 批量实测：只保留一张图能讲清结论的 30 组彩色实测 */
-    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 实测：彩色率失真', code: '10', steps: [16] }
+    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 实测：彩色率失真', code: '10', steps: [16] },
+    /* 11 章 实验三：不动量化表，只砍频带，现象最直观（m = 1 直接变 8×8 马赛克） */
+    { id: 'bandLimit', short: '频带截断', title: '频带截断：只留前 m×m 个低频系数', code: '11', steps: [23] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {

@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261202b"></script>
+<script defer src="app.js?v=20261202f"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -304,20 +304,33 @@
   .dequant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,var(--dq-cell,380px)));
     justify-content:center;gap:18px 20px;align-items:start;width:100%}
   .dequant-grid figcaption{margin-top:7px}
-  /* 09 章量化失真实验：并排 原图 + 两档重建 + 读图说明；
-     下一页是一张两面板的结论图，窄屏改成单列 */
+  /* 09 章量化失真实验：09.1 是一张图竖切三份（左原图 / 中 QF 50 / 右 QF 5），
+     09.2 是一张两面板的结论图 */
   .qfexp{display:flex;flex-direction:column;gap:12px;width:100%}
-  .qfexp-images{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
-  .qfexp-images figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
-  .qfexp-images figcaption{margin-top:7px;font-size:13px;line-height:1.45;text-align:center;
+  /* 一张方形画布 + 三列标签：标签列宽与三段图对齐 */
+  .qf-split{margin:0 auto;display:flex;flex-direction:column;align-items:center;max-width:100%}
+  .qf-split canvas{display:block;max-width:100%;border:1px solid var(--border-soft);border-radius:10px;
+    box-shadow:var(--shadow-sm)}
+  .qf-split-caption{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin-top:7px;
+    font-size:13px;line-height:1.45;text-align:center;color:#475569;font-variant-numeric:tabular-nums}
+  /* 11 章实验三：2×2 四张整图，尺寸由脚本按可用高度算好 */
+  .band-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;
+    margin:0 auto;justify-items:center}
+  .band-grid figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
+  .band-grid canvas{display:block;max-width:100%;border:1px solid var(--border-soft);border-radius:8px}
+  .band-grid figcaption{margin-top:6px;font-size:12.5px;line-height:1.4;text-align:center;
     color:#475569;font-variant-numeric:tabular-nums}
+  /* 实验页顶部的实验名标签：09 章两页 = 实验一，10 章 = 实验二，11 章 = 实验三 */
+  .exp-chip{display:inline-flex;align-items:baseline;gap:8px;align-self:flex-start;max-width:100%;
+    margin:0 0 2px;padding:4px 12px;border:1px solid #d8e5f8;border-radius:999px;background:#eff5ff}
+  .exp-chip b{font:700 10.5px/1 Consolas,monospace;letter-spacing:.7px;color:#1d4ed8}
+  .exp-chip span{font-size:13px;font-weight:700;color:#152033}
+  .exp-chip em{font-style:normal;font-size:12px;color:#5a6b83}
   .qfexp-legend{padding:11px 14px;border:1px dashed var(--border-soft);border-radius:10px;
     background:#fbfdff;font-size:13px;line-height:1.6;color:#52627a}
   .qfexp-legend b{color:#334155}
   .qfexp-charts{margin:0;width:100%}
   .qfexp-charts figcaption{margin-top:4px;font-size:12px;color:var(--muted);text-align:center}
-  @media (max-width:1100px){.qfexp-images{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media (max-width:700px){.qfexp-images{grid-template-columns:1fr}}
   /* 09.1 实验设计页：左侧带 8×8 网格的测试窗 + 右侧“固定什么 / 只变什么”事实卡 +
      底部四张指标定义卡，一屏讲清实验怎么设计 */
   .qfdesign{display:flex;flex-direction:column;gap:14px;width:100%}
