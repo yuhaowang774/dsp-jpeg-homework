@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261202f"></script>
+<script defer src="app.js?v=20261203g"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -320,6 +320,18 @@
   .band-grid canvas{display:block;max-width:100%;border:1px solid var(--border-soft);border-radius:8px}
   .band-grid figcaption{margin-top:6px;font-size:12.5px;line-height:1.4;text-align:center;
     color:#475569;font-variant-numeric:tabular-nums}
+  /* 11 章实验三：图右侧挂 8×8 系数保留示意 */
+  .band-tile{display:flex;align-items:center;gap:10px;min-width:0}
+  .band-grid .band-map{border:1px solid var(--border-soft);border-radius:6px;background:#fff;
+    flex:0 0 auto}
+  /* 12 章实验四：三张并排图（PSNR–bpp / 边际收益 / 可见失真） */
+  .qv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:0 auto;
+    justify-items:center}
+  /* 12 章只有一张图，占满整行 */
+  .qv-grid-1{grid-template-columns:minmax(0,1fr)}
+  .qv-grid figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
+  .qv-grid canvas{display:block;max-width:100%}
+  .qv-grid figcaption{margin-top:6px;font-size:12.5px;line-height:1.4;text-align:center;color:#475569}
   /* 实验页顶部的实验名标签：09 章两页 = 实验一，10 章 = 实验二，11 章 = 实验三 */
   .exp-chip{display:inline-flex;align-items:baseline;gap:8px;align-self:flex-start;max-width:100%;
     margin:0 0 2px;padding:4px 12px;border:1px solid #d8e5f8;border-radius:999px;background:#eff5ff}

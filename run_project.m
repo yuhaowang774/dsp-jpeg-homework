@@ -2,7 +2,7 @@ function result = run_project()
 %RUN_PROJECT JPEG大作业一键入口，目标环境MATLAB R2024b。
 %   在项目根目录执行 run_project。全程只用基础MATLAB，不要求任何工具箱。
 %   本轮流程：边界测试 → 载入1024彩色输入 → 3种量化策略×3种采样×10个QF
-%   实测 → 等码率插值 → 5组图 → 网页参考数据 → 中文纪要。
+%   实测 → 等码率插值 → 等体积抽样/质量取舍 → 5组图 → 网页参考数据 → 中文纪要。
 root = fileparts(mfilename('fullpath'));
 oldPath = path;
 pathGuard = onCleanup(@() path(oldPath));
@@ -45,6 +45,17 @@ quantDistortion = quant_distortion_experiment( ...
 % 与网页 11 章的 bandLimitPlane() 同源，两边 PSNR 应逐档相同。
 bandLimit = band_limit_experiment( ...
     fullfile(root,'data','demo_photo_1024_page.png'),1:7,outputDirectory);
+% QF 性价比：20 档扫一遍，量「每多花 10% 体积换多少 dB」，找性价比最高的档位。
+qfValue = qf_value_experiment( ...
+    fullfile(root,'data','demo_photo_1024_page.png'),[5:5:95 100],'420',outputDirectory);
+% 实验五：等码率下比三种色度采样。判据从「同一 QF 比体积」换成「同一文件大小比画质」，
+% 这段最耗时（3 采样 × 25 档 QF 走完整编解码），结论与固定 QF 的对比相反。
+equalBpp = equal_bpp_subsampling_experiment();
+% 实验四：等体积下「色度抽样 vs 量化质量」。三种采样各扫 60 档 QF，
+% 在公共体积区间内做插值比较；180 组编码解码约 8 分钟，是流程中最重的一步。
+samplingQuality = sampling_vs_quality_experiment( ...
+    fullfile(root,'data','demo_photo_1024_page.png'),outputDirectory, ...
+    [1:1:20 22:2:60 62:2:100],[40 60 90 130 180 250 340 430]);
 % 自编频率加权30组回写网页，供10.1页与逐位断言使用。
 export_color_reference(fullfile(outputDirectory,'color_reference.json'), ...
     fullfile(root,'web','color_reference.js'));
@@ -56,6 +67,9 @@ result.reference = reference;
 result.tests = testResults;
 result.quantDistortion = quantDistortion;
 result.bandLimit = bandLimit;
+result.qfValue = qfValue;
+result.equalBpp = equalBpp;
+result.samplingQuality = samplingQuality;
 result.release = version('-release');
 result.elapsedSeconds = elapsedSeconds;
 save(fullfile(outputDirectory,'experiment_results.mat'),'result');

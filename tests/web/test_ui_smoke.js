@@ -246,6 +246,9 @@ const expectedByStepId = {
   freqSolid: ['hvsCropLow', 'hvsCropHigh', 'hvsSolidPhotoLow', 'hvsSolidPhotoHigh'],
   qfDistortion: ['qfSplit'],
   bandLimit: ['bandFull', 'band4', 'band2', 'band1'],
+  qfValue: ['qvSsim'],
+  samplingQuality: ['sqPsnr', 'sqSsim', 'sqDelta'],
+  chromaFloor: ['cfCb', 'cfShift', 'cfCost'],
   qfCurve: ['qfChart', 'matlab-takeaway'],
   matlabColor: ['matlabColorChart', 'matlab-takeaway']
 };
@@ -589,14 +592,14 @@ test('MATLAB 实测节点：彩色实测图表由导出的实测数据驱动', f
   assert.strictEqual(page.chapterLabel(flowEntries[colorIndex]), '10');
 
   /* 实验章顺序：09 两页量化失真 → 10 彩色实测 → 11 频带截断 */
-  const experimentChapters = ['quantError', 'matlab', 'bandLimit'];
+  const experimentChapters = ['quantError', 'matlab', 'bandLimit', 'qfValue'];
   const chapterOrder = flowEntries
     .filter(function (entry) { return experimentChapters.indexOf(entry.chapter) >= 0; })
     .map(function (entry) { return page.STEPS[entry.step].id; })
     .join(',');
-  assert.strictEqual(chapterOrder, 'qfDistortion,qfCurve,matlabColor,bandLimit',
+  assert.strictEqual(chapterOrder, 'qfDistortion,qfCurve,matlabColor,bandLimit,qfValue',
     '实验章节点顺序不对');
-  assert.strictEqual(flowEntries.length, 28, '加入实验三（频带截断）后应为 28 个节点');
+  assert.strictEqual(flowEntries.length, 31, '实验五两页（等体积 + 色度上限）后应为 31 个节点');
 });
 
 test('默认 4:2:0 下色度局部对比完整且不出现说明文字行', function () {

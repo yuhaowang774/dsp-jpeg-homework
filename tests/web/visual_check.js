@@ -27,7 +27,7 @@ const FIT_VIEWPORTS = [
   { width: 1920, height: 1080 }
 ];
 const SHOT_VIEWPORT = { width: 1920, height: 1080 };
-const EXPECTED_NODES = 28;
+const EXPECTED_NODES = 31;
 /* 这些按钮只切块或跳页，不是动画 */
 const NON_ANIMATION_ACTIONS = new Set(['goto', 'prevBlock', 'nextBlock']);
 

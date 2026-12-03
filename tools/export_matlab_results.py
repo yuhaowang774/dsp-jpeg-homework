@@ -4,6 +4,11 @@
 数据来源（均由 run_project.m / run_color_experiment.m 生成，不在前端重算）：
     results/measurements.csv             1 图 × 3 采样 × (2 自编 + imwrite) × 10 QF = 70 组
     results/matched_rate_comparison.csv  等码率插值比较（3 采样 × 4 点 = 12 个插值点）
+    results/sampling_vs_quality_curve.csv    等体积实验的全 QF 曲线（3 采样 × 60 档 = 180 组）
+    results/sampling_vs_quality_matched.csv  等体积插值（3 采样 × 8 个体积 = 24 组）
+    results/equal_bpp_raw.csv                等码率分量实测（3 采样 × 25 档 = 75 组，含 Cb/Cr）
+    results/equal_bpp_comparison.csv         等 bpp 插值（12 个码率点）
+    results/equal_quality_comparison.csv     等画质代价（7 个 PSNR 点）
     results/第一轮实验纪要.md              运行环境、生成时间、耗时
 
 输出：
@@ -23,6 +28,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 MEASUREMENTS = os.path.join(ROOT, 'results', 'measurements.csv')
 MATCHED_RATE = os.path.join(ROOT, 'results', 'matched_rate_comparison.csv')
 QUANT_DISTORTION = os.path.join(ROOT, 'results', 'quant_distortion.csv')
+QF_VALUE = os.path.join(ROOT, 'results', 'qf_value.csv')
+SAMPLING_CURVE = os.path.join(ROOT, 'results', 'sampling_vs_quality_curve.csv')
+SAMPLING_MATCHED = os.path.join(ROOT, 'results', 'sampling_vs_quality_matched.csv')
+EQUAL_BPP_RAW = os.path.join(ROOT, 'results', 'equal_bpp_raw.csv')
+EQUAL_BPP_COMPARISON = os.path.join(ROOT, 'results', 'equal_bpp_comparison.csv')
+EQUAL_QUALITY_COMPARISON = os.path.join(ROOT, 'results', 'equal_quality_comparison.csv')
 DIGEST = os.path.join(ROOT, 'results', '第一轮实验纪要.md')
 OUTPUT = os.path.join(ROOT, 'web', 'matlab_results.js')
 
@@ -160,6 +171,157 @@ def read_quant_distortion():
     }
 
 
+def read_qf_value():
+    """12 章 QF 性价比实验（src/qf_value_experiment.m）：20 档 QF 的体积 / 画质 / 边际收益。
+
+    文件缺失时返回 None，前端会提示“未生成”，不阻断其余数据的导出。
+    """
+    if not os.path.exists(QF_VALUE):
+        return None
+    rows = []
+    with open(QF_VALUE, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            rows.append({
+                'quality': int(record['Quality']),
+                'bpp': round_number(record['BPP'], 6),
+                'fileBytes': int(record['FileBytes']),
+                'compressionRatio': round_number(record['CompressionRatio'], 4),
+                'psnr': round_number(record['PSNR'], 4),
+                'ssim': maybe_number(record.get('SSIM', ''), 6),
+                'deltaPsnr': maybe_number(record['DeltaPSNR'], 4),
+                'deltaBytesPercent': maybe_number(record['DeltaBytesPercent'], 4),
+                'dbPer10Percent': maybe_number(record['DBPer10Percent'], 4),
+                'bytesPercentPerDb': maybe_number(record['BytesPercentPerDB'], 4),
+            })
+    rows.sort(key=lambda row: row['quality'])
+    return {
+        'source': 'results/qf_value.csv',
+        'subsampling': '420',
+        'rows': rows,
+    }
+
+
+def read_sampling_quality():
+    """13 章实验五：等体积下色度抽样 vs 量化质量（src/sampling_vs_quality_experiment.m）。
+
+    curve 是三种采样各自从 QF 1 扫到 100 的实测点（3 × 60 = 180 组），
+    matched 是在三条曲线公共体积区间内做线性插值得到的等体积比较（3 × 8 = 24 组）。
+    插值点不是额外实测点，前端只画、不再插一次，避免两处口径不一致。
+    """
+    if not (os.path.exists(SAMPLING_CURVE) and os.path.exists(SAMPLING_MATCHED)):
+        return None
+    curve = []
+    with open(SAMPLING_CURVE, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            curve.append({
+                'subsampling': record['Subsampling'],
+                'quality': int(record['Quality']),
+                'fileBytes': int(record['FileBytes']),
+                'bpp': round_number(record['BPP'], 6),
+                'psnr': round_number(record['PSNR'], 4),
+                'yPsnr': round_number(record['YPSNR'], 4),
+                'ssim': round_number(record['SSIM'], 6),
+            })
+    matched = []
+    with open(SAMPLING_MATCHED, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            matched.append({
+                'targetKB': int(float(record['TargetKB'])),
+                'targetBPP': round_number(record['TargetBPP'], 6),
+                'subsampling': record['Subsampling'],
+                'interpPsnr': round_number(record['InterpPSNR'], 4),
+                'interpSsim': round_number(record['InterpSSIM'], 6),
+                'interpYPsnr': round_number(record['InterpYPSNR'], 4),
+                'nearestQuality': int(record['NearestQuality']),
+                'nearestFileBytes': int(record['NearestFileBytes']),
+                'nearestPsnr': round_number(record['NearestPSNR'], 4),
+                'nearestSsim': round_number(record['NearestSSIM'], 6),
+                'nearestYPsnr': round_number(record['NearestYPSNR'], 4),
+                'bestByPsnr': record['BestByPSNR'] == '1',
+                'deltaPsnrTo444': round_number(record['DeltaPSNRto444'], 4),
+                'deltaSsimTo444': round_number(record['DeltaSSIMto444'], 6),
+            })
+    curve.sort(key=lambda row: (row['subsampling'], row['quality']))
+    matched.sort(key=lambda row: (row['targetKB'], row['subsampling']))
+    return {
+        'source': {'curve': 'results/sampling_vs_quality_curve.csv',
+                   'matched': 'results/sampling_vs_quality_matched.csv'},
+        'width': 1024,
+        'height': 1024,
+        'curve': curve,
+        'matched': matched,
+    }
+
+
+def read_equal_bpp():
+    """13.2 章实验五补充页：色度误差地板与等画质代价（src/equal_bpp_subsampling_experiment.m）。
+
+    raw 是 3 采样 × 25 档 QF 的实测点，比 13.1 的扫描多记了两列
+    CbPSNR/CrPSNR（上采样后的全分辨率色度平面对原图比），用来定位
+    「色度被下采样封顶」这一步；
+    comparison 是三条曲线公共码率区间内的等 bpp 插值；
+    quality 是反方向的等画质比较：达到同一 PSNR，另两种采样要多花多少体积。
+    """
+    if not (os.path.exists(EQUAL_BPP_RAW) and os.path.exists(EQUAL_BPP_COMPARISON)
+            and os.path.exists(EQUAL_QUALITY_COMPARISON)):
+        return None
+    raw = []
+    with open(EQUAL_BPP_RAW, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            raw.append({
+                'subsampling': record['Subsampling'].strip(),
+                'quality': int(record['Quality']),
+                'fileBytes': int(record['FileBytes']),
+                'bpp': round_number(record['BPP'], 6),
+                'psnr': round_number(record['PSNR'], 4),
+                'yPsnr': round_number(record['YPSNR'], 4),
+                'cbPsnr': round_number(record['CbPSNR'], 4),
+                'crPsnr': round_number(record['CrPSNR'], 4),
+            })
+    comparison = []
+    with open(EQUAL_BPP_COMPARISON, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            comparison.append({
+                'targetBpp': round_number(record['TargetBPP'], 6),
+                'psnr444': round_number(record['PSNR444'], 4),
+                'psnr422': round_number(record['PSNR422'], 4),
+                'psnr420': round_number(record['PSNR420'], 4),
+                'delta422': round_number(record['Delta422vs444'], 4),
+                'delta420': round_number(record['Delta420vs444'], 4),
+                'y444': round_number(record['Y444'], 4),
+                'y422': round_number(record['Y422'], 4),
+                'y420': round_number(record['Y420'], 4),
+                'cb444': round_number(record['Cb444'], 4),
+                'cb422': round_number(record['Cb422'], 4),
+                'cb420': round_number(record['Cb420'], 4),
+                'best': record['Best'].strip(),
+            })
+    quality = []
+    with open(EQUAL_QUALITY_COMPARISON, encoding='utf-8-sig', newline='') as handle:
+        for record in csv.DictReader(handle):
+            quality.append({
+                'targetPsnr': round_number(record['TargetPSNR'], 2),
+                'bpp444': round_number(record['BPP444'], 6),
+                'bpp422': round_number(record['BPP422'], 6),
+                'bpp420': round_number(record['BPP420'], 6),
+                'overhead422': round_number(record['BytesOverhead422Percent'], 2),
+                'overhead420': round_number(record['BytesOverhead420Percent'], 2),
+            })
+    raw.sort(key=lambda row: (row['subsampling'], row['quality']))
+    comparison.sort(key=lambda row: row['targetBpp'])
+    quality.sort(key=lambda row: row['targetPsnr'])
+    return {
+        'source': {'raw': 'results/equal_bpp_raw.csv',
+                   'comparison': 'results/equal_bpp_comparison.csv',
+                   'quality': 'results/equal_quality_comparison.csv'},
+        'width': 1024,
+        'height': 1024,
+        'raw': raw,
+        'comparison': comparison,
+        'quality': quality,
+    }
+
+
 def main():
     meta = read_digest()
     rows = read_measurements()
@@ -174,6 +336,9 @@ def main():
             'measurements': 'results/measurements.csv',
             'matchedRate': 'results/matched_rate_comparison.csv',
             'quantDistortion': 'results/quant_distortion.csv',
+            'qfValue': 'results/qf_value.csv',
+            'samplingQuality': 'results/sampling_vs_quality_curve.csv + results/sampling_vs_quality_matched.csv',
+            'equalBpp': 'results/equal_bpp_raw.csv + results/equal_bpp_comparison.csv + results/equal_quality_comparison.csv',
             'digest': 'results/第一轮实验纪要.md',
         },
         'environment': meta['environment'],
@@ -187,6 +352,9 @@ def main():
         'rows': rows,
         'matchedRate': matched,
         'quantDistortion': read_quant_distortion(),
+        'qfValue': read_qf_value(),
+        'samplingQuality': read_sampling_quality(),
+        'equalBpp': read_equal_bpp(),
     }
 
     text = ('/* 由 tools/export_matlab_results.py 从 results/*.csv 自动生成，请勿手工修改。 */\n'
