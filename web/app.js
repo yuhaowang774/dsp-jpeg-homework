@@ -6901,29 +6901,40 @@
   }
 
   /* 8×8 系数保留图：一个格子 = 一个 DCT 系数，左上角是 DC，
-     向右 = 水平频率升高，向下 = 垂直频率升高。蓝 = 保留，灰 = 置零。 */
+     向右 = 水平频率升高，向下 = 垂直频率升高。
+     保留区按频率深浅渐变（越靠 DC 越深），置零区留白，边界一眼可辨。 */
   function drawBandMap(target, order) {
     if (!target) return;
     const ctx = target.ctx;
     const box = target.w;
     const step = box / 8;
+    ctx.clearRect(0, 0, box, box);
     for (let u = 0; u < 8; u++) {
       for (let v = 0; v < 8; v++) {
         const keep = u < order && v < order;
-        ctx.fillStyle = keep ? (u === 0 && v === 0 ? '#0f766e' : '#1d4ed8') : '#eef2f7';
+        let fill = '#f4f7fb';
+        if (keep && u === 0 && v === 0) {
+          fill = '#0f766e';
+        } else if (keep) {
+          const k = order > 1 ? (u + v) / (2 * (order - 1)) : 0;
+          fill = 'hsl(219, 76%, ' + (40 + 16 * k).toFixed(0) + '%)';
+        }
+        ctx.fillStyle = fill;
         ctx.fillRect(v * step, u * step, step, step);
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = keep ? 'rgba(255,255,255,.72)' : '#e7edf6';
         ctx.lineWidth = 1;
         ctx.strokeRect(v * step + 0.5, u * step + 0.5, step - 1, step - 1);
       }
     }
-    ctx.strokeStyle = '#c9d6e8';
+    /* 外框；m<8 时再用深蓝描出保留区边界 */
+    ctx.strokeStyle = '#c8d4e4';
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, box - 1, box - 1);
     if (order < 8) {
       ctx.strokeStyle = '#1e40af';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(0.75, 0.75, step * order - 0.5, step * order - 0.5);
+      const edge = step * order;
+      ctx.strokeRect(0.75, 0.75, edge - 0.5, edge - 0.5);
     }
   }
 
@@ -6932,7 +6943,7 @@
     /* 每块右侧要多挂一张 8×8 系数图，图的边长先按列宽收一次，
        保证 2 列「图 + 系数图」仍能落在演示台宽度内 */
     const avail = Math.max(340, (stage.clientWidth || 1200) - 90);
-    const size = Math.max(120, Math.min(bandTileSize(), Math.floor((avail - 60) / 2 / 1.42)));
+    const size = Math.max(120, Math.min(bandTileSize(), Math.floor((avail - 70) / 2 / 1.42)));
     const mapSize = Math.round(size * 0.42);
     const byOrder = {};
     data.rows.forEach(function (row) { byOrder[row.order] = row; });
@@ -6953,18 +6964,22 @@
     stage.innerHTML = '<div class="qfexp">' +
       experimentChip('实验三', '频带截断实验',
         '同一块 ' + cropSize + '×' + cropSize + ' 局部 · 只留前 m×m 个低频系数') +
-      '<div class="band-grid" style="width:' + (2 * (size + mapSize) + 40) + 'px">' +
+      '<div class="band-grid" style="width:' + (2 * (size + mapSize + 12) + 20) + 'px">' +
       tiles.map(function (tile) {
         return '<figure><div class="band-tile">' +
           '<canvas id="' + tile.id + '" style="width:' + size + 'px"></canvas>' +
+          '<div class="band-map-wrap">' +
           '<canvas id="' + tile.id + 'Map" class="band-map" style="width:' + mapSize + 'px" ' +
           'role="img" aria-label="8×8 系数保留示意：保留左上 ' + tile.order + '×' + tile.order + ' 项"></canvas>' +
+          '<span class="band-map-cap">' + tile.order + '×' + tile.order + ' / 64 项</span>' +
+          '</div>' +
           '</div><figcaption>' + escapeHTML(tile.caption) + '</figcaption></figure>';
       }).join('') +
       '</div>' +
       '<p class="note" style="text-align:center;margin:8px 0 0">' +
       '右侧小格 = 一个 8×8 块的 64 个 DCT 系数：左上角是 DC（青色），' +
-      '向右 = 水平频率升高，向下 = 垂直频率升高；<b>蓝 = 保留，灰 = 置零</b>。</p>' +
+      '向右 = 水平频率升高，向下 = 垂直频率升高；' +
+      '<b>蓝 = 保留（越靠左上越深，即越低频），灰 = 置零</b>。</p>' +
       matlabTakeawayHTML('结论', '只留 1 项（' + (100 * byOrder[1].keepShare).toFixed(1) +
         '%）时画面退成 8×8 马赛克，PSNR 只剩 ' + byOrder[1].psnr.toFixed(1) +
         ' dB；留到 4×4（25%）轮廓和颜色就基本回来了。<b>低频项承担了绝大部分信息，这就是 JPEG 敢把高频大量置零的原因。</b>') +

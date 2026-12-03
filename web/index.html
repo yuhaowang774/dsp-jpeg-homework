@@ -321,9 +321,16 @@
   .band-grid figcaption{margin-top:6px;font-size:12.5px;line-height:1.4;text-align:center;
     color:#475569;font-variant-numeric:tabular-nums}
   /* 11 章实验三：图右侧挂 8×8 系数保留示意 */
-  .band-tile{display:flex;align-items:center;gap:10px;min-width:0}
-  .band-grid .band-map{border:1px solid var(--border-soft);border-radius:6px;background:#fff;
-    flex:0 0 auto}
+  .band-tile{display:flex;align-items:center;gap:12px;min-width:0}
+  .band-map-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 auto}
+  .band-grid .band-map{border:1px solid #dbe4f0;border-radius:7px;background:#fff;
+    box-shadow:0 1px 2px rgba(15,23,42,.07);display:block}
+  .band-map-cap{font-size:10.5px;line-height:1.2;color:#64748b;letter-spacing:.02em;
+    font-variant-numeric:tabular-nums}
+  @media (max-width:900px){
+    /* 窄屏并排会把图和系数图一起压扁，改为单列、宽度自适应 */
+    .band-grid{grid-template-columns:1fr;width:100%!important}
+  }
   /* 12 章实验四：三张并排图（PSNR–bpp / 边际收益 / 可见失真） */
   .qv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:0 auto;
     justify-items:center}
