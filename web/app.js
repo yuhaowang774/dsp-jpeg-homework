@@ -1337,34 +1337,11 @@
           '<button data-action="goto" data-target="freq">跳到 02 低 / 高频</button>';
       }
     },
-    /* 10 章：MATLAB 批量实测只留一页，读 web/color_reference.js
-       （run_color_experiment.m 生成的自编频率加权 30 组），页面只画图不重算。 */
-    {
-      id: 'matlabColor', short: '彩色实测', tag: '实测 01',
-      title: 'MATLAB 实测：颜色少采一点，文件小一截',
-      lead: '同一张 1024×1024 风景照片，QF 从 1 到 100 逐档压一遍，三种色度采样各 100 组，共 300 组实测。两张图只回答两个问题：文件多大，画质多好。',
-      principle: '<p><b>左图看“花多少体积，换多少画质”。</b>一条线是一种采样：横轴是文件码率 bpp，纵轴是 PSNR（越高越清楚）。三条线都从左下往右上——QF 越高，文件越大，画质越好。</p>' +
-        '<p><b>右图看“同样 QF，哪种采样更省”。</b>纵轴是相对 4:4:4 的文件体积。两条线都在 100% 下面：4:2:2 和 4:2:0 都省体积，4:2:0 省得最多。</p>' +
-        '<p><b>结论。</b>画质几乎不变时，少采颜色就能把文件明显变小；只有 QF = 100 时，4:2:0 的画质才被砍掉的色度细节拖下来。</p>',
-      formula: 'bpp = 完整文件字节 × 8 / (1024 × 1024)\n体积占比 = 子采样文件字节 / 同 QF 的 4:4:4 文件字节\nPSNR 越高越清楚',
-      tips: ['左图：线越往右上，文件越大、画质越好', '右图：线越低越省体积，4:2:0 最省', 'QF 50 时 4:2:0 的体积约小三成，PSNR 只低约 1 dB', 'QF = 100 时 4:2:0 明显落后，因为颜色细节被砍掉'],
-      params: function () {
-        const data = colorCurveData();
-        const reference = colorReferenceData();
-        const qualityCount = data ? new Set(data.points.map(function (point) {
-          return point.quality;
-        })).size : 0;
-        return [
-          ['实测组数', data ? data.points.length + ' 组（3 采样 × ' + qualityCount + ' 档 QF）' : '未找到数据'],
-          ['输入', reference ? reference.reference.width + '×' + reference.reference.height + ' 风景照片（与页面默认示例同源）' : '—'],
-          ['Q / 采样', qualityCount + ' 档 / 4:4:4、4:2:2、4:2:0'],
-          ['生成时间', reference && reference.reference.generatedAt ? reference.reference.generatedAt : '—']
-        ];
-      },
-      tools: function () {
-        return '<button data-action="goto" data-target="qfDistortion">回到 09 量化失真实验</button>';
-      }
-    },
+    /* 16：原 10 章「MATLAB 彩色实测」已下线（与 12 章等体积曲线同源重复），
+       保留下标，删掉会让后面的步骤全部错位。 */
+    { id: 'matlabColor', short: '彩色实测（已下线）', tag: '实测 01', title: '已下线',
+      lead: '', principle: '', formula: '', tips: [],
+      params: function () { return []; }, tools: function () { return ''; } },
     /* 17：原 10.2「70 组彩色率失真」已下线。STEPS 用下标被 FLOW_CHAPTERS 引用，
        这里保留占位，删掉会让后面的 18/19/20/21 全部错位。 */
     { id: 'matlabRate', short: '彩色率失真（已下线）', tag: '实测 02', title: '已下线',
@@ -1459,7 +1436,7 @@
       params: function () { return []; }, tools: function () { return ''; } },
     /* 23：11 章 频带截断（实验三）——不动量化表，直接把 m×m 之外的高频系数清零 */
     {
-      id: 'bandLimit', short: '频带截断', tag: '实验 03',
+      id: 'bandLimit', short: '频带截断', tag: '实验 02',
       title: '频带截断：只留低频 vs 只留高频',
       lead: '不动量化表，只动“留哪一块系数”：留低频（左上 m×m）与留高频（去掉左上 m×m）各一组，看同样的块、不同的位置差多少。',
       principle: '<p><b>换一种“丢法”。</b>前面几章靠量化表把高频系数四舍五入成 0；这一页更直接——按位置一刀切，把要丢的系数一律置 0。</p>' +
@@ -1488,7 +1465,7 @@
     },
     /* 24：12 章 QF 性价比（实验四）——20 档扫一遍，量“每多花 10% 体积换多少 dB” */
     {
-      id: 'qfValue', short: 'QF 性价比', tag: '实验 04',
+      id: 'qfValue', short: 'QF 性价比', tag: '实验 03',
       title: 'QF 取多少最划算：跨过 SSIM 0.95 的最低档',
       lead: '把 QF 从 1 扫到 100 逐档编码解码，量体积、PSNR 与 SSIM，用“SSIM ≥ 0.95（视觉无损）+ 体积最小”来定档。',
       principle: '<p><b>斜率为啥不好用。</b>斜率是“边际收益”，在 QF 20–96 几乎恒定，等于没有判据；而且它是相对量，换一张图就变，还回答不了“哪一档够用”。</p>' +
@@ -1522,11 +1499,11 @@
     },
     /* 25：13 章 等体积抽样/质量取舍（实验五）——凑到同一个文件大小再比画质 */
     {
-      id: 'samplingQuality', short: '抽样 vs 质量', tag: '实验 05',
+      id: 'samplingQuality', short: '抽样 vs 质量', tag: '实验 04',
       title: '等体积：多留色度，还是把 QF 抬高',
       lead: '同一张 1024×1024 源图凑到同一个文件大小：是保留更多色度分辨率，还是把量化步长压得更细？左图给出三段取舍；右图把 QF=100 时色度被下采样钉死的那条硬上限量出来。',
       principle: '<p><b>为什么不能比同一个 QF。</b>同一个 QF 下 4:4:4 比 4:2:0 大了三成，两张图体积不同，谁好谁坏说不清。要比就先把体积对齐：这一页把三种采样的 QF 从 1 扫到 100，得到三条「文件大小 → 画质」曲线，再在公共区间里取同一体积的点比较——插值，不外推。</p>' +
-        '<p><b>抽样省的是什么。</b>4:2:0 把两张色差图各按 2×2 取平均，色度样本只剩四分之一。色差信号本身是低通的，平均几乎不损能量，所以同 QF 下体积能省 29%–38%，画质只掉 0.4–1.1 dB。</p>' +
+        '<p><b>抽样省的是什么。</b>4:2:0 把两张色差图各按 2×2 取平均，色度样本只剩四分之一。色差信号本身是低通的，平均几乎不损能量，所以同 QF 下体积只有 4:4:4 的 52%–72%；QF 20–80 这段画质只掉 0.6–1.6 dB，到 QF=100 差距拉到 12 dB——被砍掉的色度细节补不回来。</p>' +
         '<p><b>交叉点在哪。</b>低码率段 4:2:0 明显占优：40 KB 时它比 4:4:4 高 4.3 dB——不是色度本身值这么多，而是 4:4:4 在 40 KB 已被逼到 QF 4，量化表贴到 255 上限，压缩效率先塌了。到约 134 KB 两条曲线打平，再往上色度分辨率成为瓶颈，4:4:4 反超。</p>' +
         '<p><b>高码率下 4:2:0 输在色度、赢在亮度。</b>430 KB 时它的 RGB-PSNR 低 1.2 dB，但 Y-PSNR 反而高 3.8 dB：省下的比特全给了亮度，差的全部是色差。这也说明只看亮度 SSIM 会得出反结论。</p>' +
         '<p><b>右图：哪条才是硬上限。</b>把 QF 拉到 100（量化表全 1），三个采样的亮度完全相同（58.98 dB），差距全在色度。4:2:2 与 4:2:0 的 Cb 分别停在 42.0 / 38.9 dB——下采样把高频平均掉了，码率再高也补不回来，这是硬上限；4:4:4 没有下采样，Cb 到 59.0 dB 仍未见平顶，它只是被 QF=100 截断。</p>',
@@ -1586,8 +1563,8 @@
       },
       tools: function () { return ''; }
     },
-    /* 26：原 13.2「色度上限」已并入 13 章第一页（右图），保留下标占位 */
-    { id: 'chromaFloor', short: '色度上限（已并入 13）', tag: '实验 05', title: '已并入 13 章',
+    /* 26：原 12 章色度上限已并入 12 章第一页（右图），保留下标占位 */
+    { id: 'chromaFloor', short: '色度上限（已并入 12）', tag: '实验 04', title: '已并入 12 章',
       lead: '', principle: '', formula: '', tips: [],
       params: function () { return []; }, tools: function () { return ''; } }
   ];
@@ -6278,7 +6255,8 @@
      三段取的是同一张照片的不同竖条，拼起来仍是一幅完整画面，但每段的量化质量不同。
      尺寸按演示台可用高度定，方形画布尽量占满，不再并排三张缩小的图。 */
   function qfSplitSize() {
-    const byHeight = Math.floor(stageViewportHeight() - 132);
+    /* 底部留出结论条的位置：结论必须在首屏内看全，不能靠滚动 */
+    const byHeight = Math.floor(stageViewportHeight() - 170);
     const byWidth = Math.floor(Math.min(window.innerWidth || 1280, 1600) * 0.62);
     return Math.max(220, Math.min(byHeight, byWidth, 900));
   }
@@ -6319,8 +6297,6 @@
     const labels = ['原图（无量化）'].concat(data.rows.map(function (row) {
       return 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB';
     }));
-    const at50 = data.rows.filter(function (row) { return row.quality === 50; })[0] || data.rows[0];
-    const at5 = data.rows[data.rows.length - 1];
     stage.innerHTML = '<div class="qfexp">' +
       experimentChip('实验一', '量化失真实验', '整幅 1024 彩色图 · 只变 QF：看“看得见的坏”') +
       '<div class="qf-split" style="width:' + size + 'px">' +
@@ -6330,9 +6306,7 @@
         return '<span>' + escapeHTML(text) + '</span>';
       }).join('') + '</div>' +
       '</div>' +
-      matlabTakeawayHTML('结论', '以原图为基准：<b>QF 50</b>（' + at50.psnr.toFixed(2) +
-        ' dB）肉眼几乎看不出失真；<b>QF 5</b>（' + at5.psnr.toFixed(2) +
-        ' dB）块状伪影明显、细节大量丢失。<strong>QF 越低画质越差，块效应与细节丢失都是肉眼可见的。</strong>') +
+      matlabTakeawayHTML('结论', '<strong>QF 越低，画质越差，呈现出肉眼可见的块效应和细节丢失。</strong>') +
       '</div>';
     const target = setupCanvas('qfSplit', size, size, size);
     if (target) drawQfSplit(target, data);
@@ -6405,14 +6379,8 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* MATLAB 批量实测（10 章）：数据读取与图表                            */
+  /* 实验页的图表基础设施：坐标框、刻度、结论条                          */
   /* ------------------------------------------------------------------ */
-
-  function matlabLegendHTML(items) {
-    return '<div class="matlab-legend">' + items.map(function (item) {
-      return '<span><i style="background:' + item.color + '"></i>' + escapeHTML(item.label) + '</span>';
-    }).join('') + '</div>';
-  }
 
   /* 实验页只在图表正下方留一条结论，数字由调用方按实测数据现算，不写死 */
   function matlabTakeawayHTML(label, html) {
@@ -6549,229 +6517,14 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 10.1 彩色实测（风景照片 30 组）：数据来自 web/color_reference.js    */
+  /* 采样格式的线型（实验四用）：同一份数据，颜色对应关系不变 */
   /* ------------------------------------------------------------------ */
 
-  /* 三种采样格式的线型；横轴统一用完整文件 bpp，便于和灰度页对照 */
   const MATLAB_SUBSAMPLING_STYLE = [
     { key: '444', label: '4:4:4 不降采样', color: '#1d4ed8', dash: [], marker: 'circle' },
     { key: '422', label: '4:2:2 水平减半', color: '#c2410c', dash: [6, 4], marker: 'square' },
     { key: '420', label: '4:2:0 水平垂直都减半', color: '#0f766e', dash: [2, 3], marker: 'triangle' }
   ];
-
-  /* color_reference.js 由 src/run_color_experiment.m 生成：每项含 quality / subsampling /
-     fileBytes / psnr / yPsnr；这里只按尺寸把字节换成 bpp，不重算任何编码 */
-  function colorReferenceData() {
-    const reference = window.COLOR_REFERENCE;
-    if (!reference || !Array.isArray(reference.cases) || !reference.cases.length) return null;
-    const pixels = reference.width * reference.height;
-    return {
-      reference: reference,
-      points: reference.cases.map(function (item) {
-        return {
-          quality: item.quality,
-          subsampling: item.subsampling,
-          fileBytes: item.fileBytes,
-          bpp: item.fileBytes * 8 / pixels,
-          psnr: item.psnr,
-          yPsnr: item.yPsnr
-        };
-      })
-    };
-  }
-
-  /* R-D 曲线用 MATLAB 逐档扫出的密集实测点（QF 1–100 的 60 档 × 3 采样，共 180 组），
-     来自 web/matlab_results.js 里的 samplingQuality.curve，与 13 章等体积实验同一个编码器、
-     同一张图；不做任何插值，点与点之间直接用实测值连线。 */
-  function colorCurveData() {
-    const results = window.MATLAB_RESULTS;
-    const quality = results && results.samplingQuality;
-    if (!quality || !Array.isArray(quality.curve) || !quality.curve.length) return null;
-    const pixels = quality.width * quality.height;
-    return {
-      points: quality.curve.map(function (item) {
-        return {
-          quality: item.quality,
-          subsampling: item.subsampling,
-          fileBytes: item.fileBytes,
-          bpp: item.fileBytes * 8 / pixels,
-          psnr: item.psnr
-        };
-      })
-    };
-  }
-
-  function colorSeries(data, subsampling, field, axis) {
-    return data.points
-      .filter(function (point) { return point.subsampling === subsampling; })
-      .sort(function (a, b) { return a[axis] - b[axis]; })
-      .map(function (point) { return [point[axis], point[field], point.quality]; });
-  }
-
-  function colorCaseAt(data, quality, subsampling) {
-    return data.points.filter(function (point) {
-      return point.quality === quality && point.subsampling === subsampling;
-    })[0] || null;
-  }
-
-  /* 左：三种采样的率失真；右：同 QF 下 4:2:2 / 4:2:0 的体积占 4:4:4 的百分比 */
-  function drawColorCostPanels(target, data, columns) {
-    const ctx = target.ctx;
-    const cols = columns === 1 ? 1 : 2;
-    const rows = Math.ceil(2 / cols);
-    const gap = { x: 56, y: 44 };
-    const panelW = (target.w - 24 - gap.x * (cols - 1)) / cols;
-    const panelH = (target.h - 8 - gap.y * (rows - 1)) / rows;
-    const qualityValues = data.points.map(function (point) { return point.quality; });
-    const qMin = Math.min.apply(null, qualityValues);
-    const qMax = Math.max.apply(null, qualityValues);
-    const qualityTicks = niceTicks(qMin, qMax, 5);
-    if (qualityTicks.indexOf(qMin) < 0) qualityTicks.unshift(qMin);
-
-    const extremes = data.points.reduce(function (acc, point) {
-      return {
-        minPsnr: Math.min(acc.minPsnr, point.psnr),
-        maxPsnr: Math.max(acc.maxPsnr, point.psnr),
-        minBpp: Math.min(acc.minBpp, point.bpp),
-        maxBpp: Math.max(acc.maxBpp, point.bpp)
-      };
-    }, { minPsnr: Infinity, maxPsnr: -Infinity, minBpp: Infinity, maxBpp: 0 });
-    const xMax = Math.ceil(extremes.maxBpp * 1.15 * 2) / 2;
-    /* 上下限贴着数据取：原来 20–25 dB 和 51–55 dB 两段空白把曲线压成中间一条窄带 */
-    const yMin = Math.floor((extremes.minPsnr - 0.5) / 2.5) * 2.5;
-    const yMax = Math.ceil((extremes.maxPsnr + 0.5) / 2.5) * 2.5;
-    /* 横轴取对数：bpp 从 0.15 到 11 跨了近两个数量级，线性轴会把 0.2–0.5 这段
-       三条曲线的交汇与反转压成一条竖线，正好是这张图要讲的重点 */
-    const xMin = Math.max(0.05, Math.round(extremes.minBpp * 0.65 * 100) / 100);
-    const rateTicks = [0.2, 0.5, 1, 2, 5, 10].filter(function (value) {
-      return value >= xMin && value <= xMax;
-    });
-
-    const rateBox = { x: 12, y: 4, w: panelW, h: panelH };
-    const rateScales = drawChartFrame(ctx, rateBox, {
-      xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax, xLog: true,
-      xTicks: rateTicks,
-      yTicks: niceTicks(yMin, yMax, 6),
-      xLabel: 'bpp（完整文件，1024²，log 刻度）',
-      yLabel: 'PSNR / dB',
-      xFormat: function (value) { return value < 1 ? value.toFixed(1) : String(value); },
-      yFormat: function (value) { return String(Math.round(value)); },
-      title: '画质：文件越大，画质越好'
-    });
-    MATLAB_SUBSAMPLING_STYLE.forEach(function (style) {
-      drawLineSeries(ctx, colorSeries(data, style.key, 'psnr', 'bpp'), rateScales, style, false);
-    });
-
-    /* 体积比要用 4:4:4 自己当分母，所以先按 QF 建一张基准表 */
-    const baseline = {};
-    colorSeries(data, '444', 'fileBytes', 'quality').forEach(function (point) {
-      baseline[point[2]] = point[1];
-    });
-    const ratioSeries = ['422', '420'].map(function (key) {
-      const style = MATLAB_SUBSAMPLING_STYLE.filter(function (item) { return item.key === key; })[0];
-      return {
-        style: style,
-        points: colorSeries(data, key, 'fileBytes', 'quality')
-          .filter(function (point) { return baseline[point[2]] > 0; })
-          .map(function (point) { return [point[2], 100 * point[1] / baseline[point[2]], point[2]]; })
-      };
-    });
-    let minRatio = 100;
-    let maxRatio = 100;
-    ratioSeries.forEach(function (item) {
-      item.points.forEach(function (point) {
-        minRatio = Math.min(minRatio, point[1]);
-      });
-    });
-    const ratioMin = Math.max(0, Math.floor((minRatio - 4) / 10) * 10);
-
-    const ratioBox = {
-      x: 12 + (cols === 2 ? panelW + gap.x : 0),
-      y: 4 + (cols === 1 ? panelH + gap.y : 0),
-      w: panelW,
-      h: panelH
-    };
-    const ratioScales = drawChartFrame(ctx, ratioBox, {
-      xMin: qMin, xMax: qMax,
-      yMin: ratioMin, yMax: maxRatio + 5,
-      xTicks: qualityTicks,
-      yTicks: niceTicks(ratioMin, maxRatio + 5, 3),
-      xLabel: '质量因子 QF',
-      yLabel: '体积占 4:4:4 的 %',
-      xFormat: function (value) { return String(Math.round(value)); },
-      yFormat: function (value) { return value.toFixed(0) + '%'; },
-      title: '体积：4:2:0 最省'
-    });
-    ratioSeries.forEach(function (item) { drawLineSeries(ctx, item.points, ratioScales, item.style, false); });
-
-    /* 100% 参考线：4:4:4 自己，两条线都在它下面 */
-    const hundredY = ratioScales.y(100);
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(ratioScales.x(qMin), hundredY);
-    ctx.lineTo(ratioScales.x(qMax), hundredY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#7c8ba1';
-    ctx.font = '10px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('4:4:4 = 100%', ratioScales.x(qMax), hundredY - 2);
-    ctx.restore();
-  }
-
-  function renderMatlabColorStep() {
-    const data = colorReferenceData();
-    /* 曲线用全 QF 的密集实测点，结论仍取 30 组那套的首尾档 */
-    const curve = colorCurveData() || data;
-    const caption = '同一张 1024×1024 风景照片：左 = 画质随文件码率的变化，右 = 同一 QF 下三种采样的体积比（均为 MATLAB 逐档实测点，未做插值）。';
-    let takeaway = '';
-    /* 数据来源那行不再显示（答辩页只看结论）；只有数据缺失时才把补救提示留在页面上 */
-    let missing = '<p class="note">未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。</p>';
-    if (curve) {
-      const points = curve.points;
-      const ofKey = function (key) {
-        return points.filter(function (point) { return point.subsampling === key; });
-      };
-      const ceilingOf = function (key) {
-        return Math.max.apply(null, ofKey(key).map(function (point) { return point.psnr; }));
-      };
-      const baseBytes = {};
-      ofKey('444').forEach(function (point) { baseBytes[point.quality] = point.fileBytes; });
-      const ratioRange = function (key) {
-        const ratios = ofKey(key).filter(function (point) { return baseBytes[point.quality] > 0; })
-          .map(function (point) { return 100 * point.fileBytes / baseBytes[point.quality]; });
-        return { low: Math.min.apply(null, ratios), high: Math.max.apply(null, ratios) };
-      };
-      const ratio422 = ratioRange('422');
-      const ratio420 = ratioRange('420');
-      missing = '';
-      takeaway = matlabTakeawayHTML('结论',
-        '码率 bpp 越高、PSNR 越高，画质越好；但三种采样的上限不同：<b>4:4:4 ' + ceilingOf('444').toFixed(1) +
-        ' dB</b>、<b>4:2:2 ' + ceilingOf('422').toFixed(1) + ' dB</b>、<b>4:2:0 ' +
-        ceilingOf('420').toFixed(1) + ' dB</b>——<strong>色度降采样把上限锁死，码率再高也补不回来</strong>。' +
-        '同一 QF 下采样越激进、文件越小：4:2:0 只有 4:4:4 的 ' + ratio420.low.toFixed(0) + '–' +
-        ratio420.high.toFixed(0) + '%，4:2:2 约 ' + ratio422.low.toFixed(0) + '–' +
-        ratio422.high.toFixed(0) + '%；QF 越高色度在文件里占比越大，4:2:0 省得越多。');
-    }
-    /* 档位与组数按实测数据现算，换扫描范围时这句不会说错 */
-    const chipQualities = curve ? curve.points.map(function (point) { return point.quality; }) : [];
-    const chipText = curve
-      ? 'QF ' + Math.min.apply(null, chipQualities) + '–' + Math.max.apply(null, chipQualities) +
-        ' 逐档 × 4:4:4 / 4:2:2 / 4:2:0 · ' + curve.points.length + ' 组实测'
-      : '未找到实测数据';
-    stage.innerHTML = experimentChip('实验二', '彩色率失真实验', chipText) +
-      matlabLegendHTML(MATLAB_SUBSAMPLING_STYLE) +
-      '<figure>' + canvasTag('matlabColorChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
-      takeaway + missing;
-    if (!curve) return;
-    const narrow = SMALL_SCREEN;
-    drawColorCostPanels(setupCanvas('matlabColorChart', narrow ? 420 : 900, narrow ? 700 : 350),
-      curve, narrow ? 1 : 2);
-  }
 
   /* ------------------------------------------------------------------ */
   /* 11 章 实验三：频带截断（只留左上角 m×m 个低频系数）                  */
@@ -6844,7 +6597,8 @@
 
   /* 方块尺寸按演示台可用高度算：2×2 排布 + 一行结论 */
   function bandTileSize() {
-    const byHeight = Math.floor((stageViewportHeight() - 250) / 2);
+    /* 两行图 + 结论条要一起落在首屏内：每行再收 30px */
+    const byHeight = Math.floor((stageViewportHeight() - 260) / 2);
     const byWidth = Math.floor(Math.min(window.innerWidth || 1280, 1600) * 0.23);
     return Math.max(140, Math.min(byHeight, byWidth, 430));
   }
@@ -6933,7 +6687,7 @@
       size: cropSize
     };
     stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验三', '频带截断实验',
+      experimentChip('实验二', '频带截断实验',
         '远山与天空交界处的 ' + cropSize + '×' + cropSize + ' 局部 · 只留低频 vs 只留高频') +
       '<div class="band-grid" style="width:' + (3 * (size + mapSize + 12) + 40) + 'px">' +
       tiles.map(function (tile) {
@@ -6950,12 +6704,8 @@
       }).join('') +
       '</div>' +
       matlabTakeawayHTML('结论',
-        '只留低频：<b>4×4</b>（16 项，' + low[4].psnr.toFixed(1) + ' dB）轻微模糊、基本可辨；' +
-        '<b>只剩 DC</b>（1 项，' + low[1].psnr.toFixed(1) + ' dB）严重块效应，仅剩大致明暗轮廓；' +
-        '全部置零只剩均匀灰底。只留高频：<b>去掉 4×4</b>（48 项，' + high[4].psnr.toFixed(1) +
-        ' dB）几乎全灰、仅少量边缘痕迹，无法辨认场景；<b>去掉 DC</b>（63 项，' + high[1].psnr.toFixed(1) +
-        ' dB）发灰但轮廓可辨。<strong>低频承载绝大部分有效信息，留少量低频即可较好还原；丢弃低频后，' +
-        '保留再多高频也重建不出画面。</strong>') +
+        '<strong>DCT 系数里低频承载绝大部分有效信息，保留少量低频即可较好还原图像。</strong>' +
+        '<strong>丢弃低频后，即使保留绝大多数高频，也无法重建有效画面。</strong>') +
       '</div>';
     tiles.forEach(function (tile) {
       const target = setupCanvas(tile.id, size, size, size);
@@ -7014,17 +6764,20 @@
   function qvPairPanelSize() {
     const gap = 22;
     const width = Math.max(320, Math.min(640, Math.floor(((stage.clientWidth || 1200) - 90 - gap) / 2)));
-    const height = Math.max(300, Math.min(760, Math.round(stageViewportHeight() - 200), Math.round(width * 1.15)));
+    /* 结论条挪到各自图下后，预留按「图 + 图注 + 结论」算，仍要在一屏内看全 */
+    const height = Math.max(300, Math.min(760, Math.round(stageViewportHeight() - 195), Math.round(width * 1.15)));
     return { width: width, height: height };
   }
 
   /* 12 章只留一张图（SSIM），宽度按演示台给足，读得清 100 个档位 */
   function qfSinglePanelSize() {
     const width = Math.max(420, Math.min(1240, Math.floor((stage.clientWidth || 1200) - 120)));
-    const height = Math.max(260, Math.min(720, Math.round(stageViewportHeight() - 235)));
+    /* 底部留出结论条：结论在首屏内看全，不滚动 */
+    const height = Math.max(260, Math.min(720, Math.round(stageViewportHeight() - 210)));
     return { width: width, height: height };
   }
 
+  /* extra：挂在图注下面的结论条，一页两图时各自带一句 */
   function qvPanel(id, size, caption) {
     return '<figure><canvas id="' + id + '" style="width:' + size.width + 'px"></canvas>' +
       '<figcaption>' + escapeHTML(caption) + '</figcaption></figure>';
@@ -7035,21 +6788,14 @@
     const size = qfSinglePanelSize();
     let takeaway = '';
     if (data) {
-      const cross = data.cross95;
-      const at95 = data.byQuality(95) || data.rows[data.rows.length - 1];
       takeaway = matlabTakeawayHTML('结论',
-        (cross ? '按 SSIM ≥ 0.95 的“视觉无损”线，最小档位落在 <b>QF ' + Math.round(cross.quality) +
-          '</b>（' + (cross.fileBytes / 1024).toFixed(0) +
-          ' KB、压缩比 ' + (24 / cross.bpp).toFixed(1) + '×）。' : '') +
-        '再往上提高 QF，画质提升很小而体积增长很快：QF 95 要 ' + (at95.fileBytes / 1024).toFixed(0) +
-        ' KB、SSIM ' + at95.ssim.toFixed(4) + '，是这一档的 ' +
-        (cross ? Math.round(at95.fileBytes / cross.fileBytes) : '—') +
-        ' 倍。<strong>过了 0.95 这条线就不划算，QF 73 是这张图的性价比档位</strong>。' +
-        '但这不适用于所有图片——QF 73 只是这张图的实测结果，任何编码都存在边际收益递减：' +
-        '越过视觉可接受点后，体积的增长明显快于画质的改善。');
+        '<strong>QF 73 是最佳性价比档位，再往上提高 QF，画质提升很小而体积增长很快，不划算。</strong>' +
+        '<span style="display:block">第一，这不适用所有图片，QF 73 是那张图的实测最优档，不是通用值。</span>' +
+        '<span style="display:block">第二，画质与体积曲线普遍存在边际收益递减，达到某个视觉可接受点之后，' +
+        '继续提高质量，体积增长明显快于画质改善。</span>');
     }
     stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验四', 'QF 性价比实验', 'QF 1→100 逐档扫 · 用 SSIM 的“视觉无损”线定档') +
+      experimentChip('实验三', 'QF 性价比实验', 'QF 1→100 逐档扫 · 用 SSIM 的“视觉无损”线定档') +
       '<div class="qv-grid qv-grid-1" style="width:' + size.width + 'px">' +
       qvPanel('qvSsim', size, 'SSIM 随 QF：0.95 是业界「视觉无损」线，跨过它的最低档就是答案') +
       '</div>' + takeaway +
@@ -7553,55 +7299,25 @@
     const data = samplingQualityData();
     const chroma = equalBppData();
     const size = qvPairPanelSize();
+    /* 一页两图，结论分别挂在各自图下 */
     let takeaway = '';
     if (data) {
-      const low = data.at(data.targets[0], '444');
-      const low420 = data.at(data.targets[0], '420');
-      const high = data.at(data.targets[data.targets.length - 1], '444');
-      const high420 = data.at(data.targets[data.targets.length - 1], '420');
-      /* 三个交点把体积轴切成三段，每段的冠军各不相同 */
-      const findCross = function (keyA, keyB) {
-        return (data.crossovers || []).filter(function (item) {
-          return (item.a === keyA && item.b === keyB) || (item.a === keyB && item.b === keyA);
-        })[0] || null;
-      };
-      const crossLow = findCross('422', '420');
-      const crossMid = findCross('420', '444');
-      const crossHigh = findCross('444', '422');
       takeaway = matlabTakeawayHTML('结论',
-        (crossLow && crossMid && crossHigh
-          ? '三条线两两相交于 <b>' + Math.round(data.bppToKB(crossLow.bpp)) + ' / ' +
-            Math.round(data.bppToKB(crossMid.bpp)) + ' / ' + Math.round(data.bppToKB(crossHigh.bpp)) +
-            ' KB</b>，把体积切成三段：' +
-            '<b>低于 ' + Math.round(data.bppToKB(crossLow.bpp)) + ' KB 选 4:2:0</b>——' +
-            Math.round(low.targetKB) + ' KB 时它比 4:4:4 高 <b>' + low420.deltaPsnrTo444.toFixed(1) +
-            ' dB</b>（' + low420.interpPsnr.toFixed(1) + ' / ' + low.interpPsnr.toFixed(1) +
-            ' dB）：极小体积下 4:4:4 被逼到最低 QF ' + low.nearestQuality +
-            '，量化表贴到 255 上限、压缩效率先崩，而 4:2:0 舍弃色度、把比特留给亮度，反而保住了整体观感；' +
-            '<b>' + Math.round(data.bppToKB(crossLow.bpp)) + '–' + Math.round(data.bppToKB(crossHigh.bpp)) +
-            ' KB 选 4:2:2</b>（中间地带 100–340 KB 尤其稳），它是两种极端之间的折中；' +
-            '<b>高于 ' + Math.round(data.bppToKB(crossHigh.bpp)) + ' KB 选 4:4:4</b>——' +
-            Math.round(high.targetKB) + ' KB 时 4:2:0 低 <b>' + Math.abs(high420.deltaPsnrTo444).toFixed(1) +
-            ' dB</b>：字节够用后色度不该再牺牲，它省下的比特全给了亮度，差的正好是色度。'
-          : '公共区间内三条曲线没有凑齐三个交点，无法按段给出结论。') +
-        (chroma
-          ? '<br>右图是 QF=100 的色度账：三种采样亮度完全相同（Y ' + chroma.ceilings['444'].y.toFixed(2) +
-            ' dB），4:2:2 / 4:2:0 的 Cb 被下采样钉在 <b>' + chroma.ceilings['422'].cb.toFixed(1) +
-            ' / ' + chroma.ceilings['420'].cb.toFixed(1) + ' dB</b>；4:4:4 没有下采样，Cb 到 ' +
-            chroma.ceilings['444'].cb.toFixed(1) + ' dB 仍未平顶。'
-          : ''));
+        '<strong>体积越小，越该牺牲色度换亮度；体积越大，色度的价值越体现出来。</strong>');
     }
     stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验五', '等体积抽样与色度上限',
+      experimentChip('实验四', '等体积抽样与色度上限',
         '3 采样 × 60 档 QF + QF=100 上限 · 同一文件大小下比画质') +
-      '<div class="qv-grid qv-grid-2" style="width:' + (size.width * 2 + 22) + 'px">' +
+      '<div class="qv-grid qv-grid-2" style="width:' + (size.width * 2 + 44) + 'px;gap:44px">' +
       qvPanel('sqPsnr', size, '① 同一体积下的 RGB-PSNR：曲线只画到 500 KB') +
       qvPanel('cfCb', size, '② 同一批 QF 下的 Cb：虚线是 4:2:2 / 4:2:0 的下采样上限') +
       '</div>' +
+      (takeaway ? '<div style="width:' + (size.width * 2 + 44) + 'px">' + takeaway + '</div>' : '') +
       (data && chroma ? '' : '<p class="note">未找到 results/sampling_vs_quality_*.csv 或 ' +
         'results/equal_bpp_*.csv：请先运行 <code>run_project.m</code>，' +
         '再运行 <code>python tools/export_matlab_results.py</code>。</p>') +
-      takeaway +
+      '<p class="note" style="margin:0">适用范围：以上数值（含实验一至四的阈值与上限）' +
+      '均来自本组实验用的那张 1024×1024 风景照，换图需重新实测。</p>' +
       '</div>';
     if (data) drawSamplingCurves(setupCanvas('sqPsnr', size.width, size.height), data, true);
     if (chroma) drawChromaCeiling(setupCanvas('cfCb', size.width, size.height), chroma);
@@ -8441,7 +8157,7 @@
     renderHuffmanStep, renderBitstreamStep, renderDecEntropyStep,
     renderDequantStep, renderIdctStep,
     renderVisualLumaStep, renderVisualFreqStep, renderOpeningStep,
-    renderMatlabColorStep,
+    function () {}, /* 16：10 章彩色实测已下线，保持下标 */
     function () {}, /* 17：10.2 已下线，保持下标 */
     /* 18：整幅图 RGB → YCbCr 三分量（流程里排在第 03 章第一页，见 FLOW_CHAPTERS） */
     renderYccPlanesStep,
@@ -9584,17 +9300,14 @@
     { id: 'packResult', short: '码流与结果', title: 'Zigzag/Huffman 与熵编码输出', code: '07', steps: [6, 7, 8, 9] },
     { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12] },
     /* 实验章提前：量化失真两页放在所有实验最前面，09 章号接在 08 解码之后；
-       它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
+       它讲的是“步长 → 误差 → 可见失真”，是后面三个实验数据的主线。 */
     { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与边缘细节偏差', code: '09', steps: [20] },
-    /* MATLAB 批量实测：只保留一张图能讲清结论的 30 组彩色实测 */
-    { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 实测：彩色率失真', code: '10', steps: [16] },
-    /* 11 章 实验三：不动量化表，只砍频带，现象最直观（m = 1 直接变 8×8 马赛克） */
-    { id: 'bandLimit', short: '频带截断', title: '频带截断：只留前 m×m 个低频系数', code: '11', steps: [23] },
-    /* 12 章 实验四：QF 取多少最划算，20 档扫一遍看边际收益 */
-    { id: 'qfValue', short: 'QF 性价比', title: 'QF 取多少最划算：20 档扫一遍', code: '12', steps: [24] },
-    /* 13 章 实验五：先把体积对齐，再问色度抽样与量化质量谁更划算；
-       13.2 把「高码率为什么一定输」量出来——QF=100 的色度上限与等画质代价 */
-    { id: 'samplingQuality', short: '抽样 vs 质量', title: '等体积：色度抽样与量化质量的取舍（含色度上限）', code: '13', steps: [25] }
+    /* 10 章 实验二：不动量化表，只砍频带，现象最直观（m = 1 直接变 8×8 马赛克） */
+    { id: 'bandLimit', short: '频带截断', title: '频带截断：只留前 m×m 个低频系数', code: '10', steps: [23] },
+    /* 11 章 实验三：QF 取多少最划算，20 档扫一遍看边际收益 */
+    { id: 'qfValue', short: 'QF 性价比', title: 'QF 取多少最划算：20 档扫一遍', code: '11', steps: [24] },
+    /* 12 章 实验四：先把体积对齐，再问色度抽样与量化质量谁更划算 */
+    { id: 'samplingQuality', short: '抽样 vs 质量', title: '等体积：色度抽样与量化质量的取舍（含色度上限）', code: '12', steps: [25] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {

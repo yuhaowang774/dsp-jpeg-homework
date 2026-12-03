@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261203r"></script>
+<script defer src="app.js?v=20261204g"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -116,7 +116,7 @@
   .stage.compact .hvs-block{padding:10px 12px}
   .stage.compact .hvs-conclusion{padding:7px 10px;font-size:12px;margin-top:10px}
   .stage.compact .matlab-ref{padding:8px 12px;margin-top:10px}
-  .stage.compact .matlab-takeaway{font-size:14px;line-height:1.75;padding:11px 14px;margin-top:10px}
+  .stage.compact .matlab-takeaway{font-size:22px;line-height:1.45;padding:10px 12px;margin-top:9px}
   .stage.compact .scroll{max-height:200px}
   /* 07.3 的标准表截图不是画布，自适应缩放管不到它：紧凑档里直接压低表图高度（点开仍可看原图） */
   .stage.compact .t81-tables img{max-height:clamp(200px,28vh,420px)}
@@ -503,10 +503,6 @@
   .freq-zoom-side{display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:1260px;margin:0 auto;padding:10px 14px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:10px}
   .freq-zoom-side .stage-btn{margin-top:0;flex:0 0 auto}
   .freq-zoom-side .note{margin:0;flex:1 1 260px;line-height:1.6}
-  /* MATLAB 实测页的图例：一行彩色短划 + 名称，画在画布外，省下画布内部高度 */
-  .matlab-legend{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin:0 0 6px;font-size:11.5px;color:#52627a}
-  .matlab-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-  .matlab-legend i{display:inline-block;width:18px;height:3px;border-radius:2px}
   .matlab-ref{margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fbfcfe}
   .matlab-ref>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
   .matlab-ref>summary::-webkit-details-marker{display:none}
@@ -516,13 +512,15 @@
   .matlab-ref-head{font-size:13px;font-weight:600;color:var(--text);margin-bottom:0}
   .matlab-ref-head span{display:block;font-weight:400;color:var(--muted);font-size:11.5px;margin-top:4px;line-height:1.5}
   .matlab-ref-live{font-size:12px;color:#1e3a8a;background:var(--blue-soft);border-left:3px solid var(--blue);border-radius:0 8px 8px 0;padding:8px 10px;margin:0 0 10px;line-height:1.7}
-  /* 实验页的结论条：一页只留一段结论，数字由 JS 按实测数据现算，避免写死 */
-  .matlab-takeaway{display:flex;align-items:flex-start;gap:12px;margin:14px 0 0;padding:14px 18px;
-    border-left:5px solid #0f766e;border-radius:0 12px 12px 0;background:#f0fdfa;color:#0f3f3a;
-    font-size:15.5px;line-height:1.85;letter-spacing:.01em}
-  .matlab-takeaway b{flex:none;font-size:13px;font-weight:800;letter-spacing:.08em;color:#fff;
-    background:#0f766e;border-radius:6px;padding:3px 9px;margin-top:2px}
-  .matlab-takeaway strong{font-weight:700;color:#0b5d55}
+  /* 实验页的结论条：一页只留一段结论，数字由 JS 按实测数据现算，避免写死；
+     白底黑字，左侧一道色条只做层级提示 */
+  .matlab-takeaway{display:flex;align-items:flex-start;gap:10px;margin:16px 0 0;padding:14px 18px;
+    border-left:5px solid #0f766e;border-radius:0 8px 8px 0;background:#fff;color:#111827;
+    font-size:28px;line-height:1.5;letter-spacing:.01em}
+  .matlab-takeaway b{flex:none;font-size:28px;font-weight:800;color:#111827;letter-spacing:.06em}
+  .matlab-takeaway b::after{content:"：";font-weight:800}
+  .matlab-takeaway strong{font-weight:800;color:#000}
+
   .matlab-ref-scroll{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}
   .matlab-ref table{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
   .matlab-ref th,.matlab-ref td{padding:5px 8px;text-align:right;border-bottom:1px solid #eef2f7;white-space:nowrap}

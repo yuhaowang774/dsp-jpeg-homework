@@ -247,8 +247,7 @@ const expectedByStepId = {
   qfDistortion: ['qfSplit'],
   bandLimit: ['bandFull', 'bandLow4', 'bandHigh4', 'bandNone', 'bandLow1', 'bandHigh1'],
   qfValue: ['qvSsim'],
-  samplingQuality: ['sqPsnr', 'cfCb'],
-  matlabColor: ['matlabColorChart', 'matlab-takeaway']
+  samplingQuality: ['sqPsnr', 'cfCb']
 };
 
 const expectedByDctView = {
@@ -562,7 +561,7 @@ test('Huffman 页合并展示位流与 T.81 标准表，独立的 Huffman 表节
   assert.ok(html.indexOf('huff-saving') < 0, '收益读数已删除，不应再渲染');
 });
 
-test('MATLAB 实测节点：彩色实测图表由导出的实测数据驱动', function () {
+test('MATLAB 实测节点：等体积与色度上限图表由导出的实测数据驱动', function () {
   const data = sandbox.window.MATLAB_RESULTS;
   assert.ok(data, '缺少 web/matlab_results.js');
   assert.strictEqual(data.rows.length, 70, '实测组数应为 70（60 自编 + 10 imwrite）');
@@ -577,31 +576,15 @@ test('MATLAB 实测节点：彩色实测图表由导出的实测数据驱动', f
   assert.strictEqual(data.subsamplings.map(function (item) { return item.key; }).join(','),
     '444,422,420', '采样顺序与前端线型约定不一致');
 
-  /* 10.1 是风景照片自己的彩色实测：直接用 color_reference.js，屏幕上的每个点都要能对上
-     results/color_reference.json（自编频率加权 30 组），所以这里连“30 组 / 3 种采样”一起断言 */
-  const color = sandbox.window.COLOR_REFERENCE;
-  assert.ok(color, '缺少 web/color_reference.js');
-  assert.strictEqual(color.cases.length, 30, '彩色实测应为 30 组');
-  assert.strictEqual(color.cases.map(function (item) { return item.subsampling; })
-    .filter(function (value, index, list) { return list.indexOf(value) === index; }).sort().join(','),
-  '420,422,444', '彩色实测应覆盖三种采样');
-
-  const colorIndex = findFlowIndex(function (entry) { return page.STEPS[entry.step].id === 'matlabColor'; });
-  goTo(colorIndex);
-  assert.ok(store.stage.innerHTML.indexOf('matlab-legend') >= 0, '彩色页缺少图例');
-  assert.ok(store.stage.innerHTML.indexOf('matlab-takeaway') >= 0, '彩色页缺少一句话结论');
-  assert.ok(store.matlabColorChart.width > 0, '彩色页画布未绘制');
-  assert.strictEqual(page.chapterLabel(flowEntries[colorIndex]), '10');
-
-  /* 实验章顺序：09 一页量化失真 → 10 彩色实测 → 11 频带截断 */
-  const experimentChapters = ['quantError', 'matlab', 'bandLimit', 'qfValue'];
+  /* 实验章顺序：09 一页量化失真 → 10 频带截断 → 11 QF 性价比 → 12 等体积 */
+  const experimentChapters = ['quantError', 'bandLimit', 'qfValue', 'samplingQuality'];
   const chapterOrder = flowEntries
     .filter(function (entry) { return experimentChapters.indexOf(entry.chapter) >= 0; })
     .map(function (entry) { return page.STEPS[entry.step].id; })
     .join(',');
-  assert.strictEqual(chapterOrder, 'qfDistortion,matlabColor,bandLimit,qfValue',
+  assert.strictEqual(chapterOrder, 'qfDistortion,bandLimit,qfValue,samplingQuality',
     '实验章节点顺序不对');
-  assert.strictEqual(flowEntries.length, 29, '实验五合并为一页后应为 29 个节点');
+  assert.strictEqual(flowEntries.length, 28, '实验二下线后应为 28 个节点');
 });
 
 test('默认 4:2:0 下色度局部对比完整且不出现说明文字行', function () {
