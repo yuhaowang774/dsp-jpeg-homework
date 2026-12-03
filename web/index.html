@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261203g"></script>
+<script defer src="app.js?v=20261203q"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -314,7 +314,7 @@
   .qf-split-caption{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin-top:7px;
     font-size:13px;line-height:1.45;text-align:center;color:#475569;font-variant-numeric:tabular-nums}
   /* 11 章实验三：2×2 四张整图，尺寸由脚本按可用高度算好 */
-  .band-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;
+  .band-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;
     margin:0 auto;justify-items:center}
   .band-grid figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
   .band-grid canvas{display:block;max-width:100%;border:1px solid var(--border-soft);border-radius:8px}
@@ -327,6 +327,10 @@
     box-shadow:0 1px 2px rgba(15,23,42,.07);display:block}
   .band-map-cap{font-size:10.5px;line-height:1.2;color:#64748b;letter-spacing:.02em;
     font-variant-numeric:tabular-nums}
+  @media (max-width:1200px){
+    /* 三列在中等屏放不下「图 + 系数图」，收成 2 列并让宽度自适应 */
+    .band-grid{grid-template-columns:repeat(2,minmax(0,1fr));width:100%!important}
+  }
   @media (max-width:900px){
     /* 窄屏并排会把图和系数图一起压扁，改为单列、宽度自适应 */
     .band-grid{grid-template-columns:1fr;width:100%!important}
@@ -336,6 +340,9 @@
     justify-items:center}
   /* 12 章只有一张图，占满整行 */
   .qv-grid-1{grid-template-columns:minmax(0,1fr)}
+  /* 13 章一页两图：左右各半 */
+  .qv-grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+
   .qv-grid figure{margin:0;display:flex;flex-direction:column;align-items:center;min-width:0}
   .qv-grid canvas{display:block;max-width:100%}
   .qv-grid figcaption{margin-top:6px;font-size:12.5px;line-height:1.4;text-align:center;color:#475569}

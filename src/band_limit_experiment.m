@@ -100,9 +100,11 @@ writetable(measurements,fullfile(outputDirectory,'band_limit.csv'));
 
 % 答辩图：m = 1 / 2 / 4 / 8 四联图（m = 8 直接用原图当参照）。
 % 与网页 11 章相同，取同一块 256×256 局部放大：整图缩到 340px 时 8×8 只有 2.7px，方块看不出来。
+% 取景在画面高度 28% 处，即远景山脊与天空交界：上半平滑天空、下半山脊硬边缘，
+% 低频截断时天空出断层、山脊变糊，两种失真同一块画面里都能看到（与 web/app.js 同一规则）。
 cropSize = imageWidth/4;
 cropColumn = round((imageWidth-cropSize)/2/8)*8;
-cropRow = round((imageHeight-cropSize)/2/8)*8+96;
+cropRow = round(imageHeight*0.28/8)*8;
 cropRows = cropRow+(1:cropSize);
 cropColumns = cropColumn+(1:cropSize);
 figurePath = fullfile(outputDirectory,'figures','07_band_limit.png');

@@ -1342,19 +1342,23 @@
     {
       id: 'matlabColor', short: '彩色实测', tag: '实测 01',
       title: 'MATLAB 实测：颜色少采一点，文件小一截',
-      lead: '同一张 1024×1024 风景照片，QF 从 5 到 100，三种色度采样各压一遍，共 30 组。两张图只回答两个问题：文件多大，画质多好。',
+      lead: '同一张 1024×1024 风景照片，QF 从 1 到 100 逐档压一遍，三种色度采样各 100 组，共 300 组实测。两张图只回答两个问题：文件多大，画质多好。',
       principle: '<p><b>左图看“花多少体积，换多少画质”。</b>一条线是一种采样：横轴是文件码率 bpp，纵轴是 PSNR（越高越清楚）。三条线都从左下往右上——QF 越高，文件越大，画质越好。</p>' +
         '<p><b>右图看“同样 QF，哪种采样更省”。</b>纵轴是相对 4:4:4 的文件体积。两条线都在 100% 下面：4:2:2 和 4:2:0 都省体积，4:2:0 省得最多。</p>' +
         '<p><b>结论。</b>画质几乎不变时，少采颜色就能把文件明显变小；只有 QF = 100 时，4:2:0 的画质才被砍掉的色度细节拖下来。</p>',
       formula: 'bpp = 完整文件字节 × 8 / (1024 × 1024)\n体积占比 = 子采样文件字节 / 同 QF 的 4:4:4 文件字节\nPSNR 越高越清楚',
       tips: ['左图：线越往右上，文件越大、画质越好', '右图：线越低越省体积，4:2:0 最省', 'QF 50 时 4:2:0 的体积约小三成，PSNR 只低约 1 dB', 'QF = 100 时 4:2:0 明显落后，因为颜色细节被砍掉'],
       params: function () {
-        const data = colorReferenceData();
+        const data = colorCurveData();
+        const reference = colorReferenceData();
+        const qualityCount = data ? new Set(data.points.map(function (point) {
+          return point.quality;
+        })).size : 0;
         return [
-          ['实测组数', data ? data.points.length + ' 组' : '未找到数据'],
-          ['输入', data ? data.reference.width + '×' + data.reference.height + ' 风景照片（与页面默认示例同源）' : '—'],
-          ['Q / 采样', '10 档 / 4:4:4、4:2:2、4:2:0'],
-          ['生成时间', data && data.reference.generatedAt ? data.reference.generatedAt : '—']
+          ['实测组数', data ? data.points.length + ' 组（3 采样 × ' + qualityCount + ' 档 QF）' : '未找到数据'],
+          ['输入', reference ? reference.reference.width + '×' + reference.reference.height + ' 风景照片（与页面默认示例同源）' : '—'],
+          ['Q / 采样', qualityCount + ' 档 / 4:4:4、4:2:2、4:2:0'],
+          ['生成时间', reference && reference.reference.generatedAt ? reference.reference.generatedAt : '—']
         ];
       },
       tools: function () {
@@ -1441,42 +1445,14 @@
         ];
       },
       tools: function () {
-        return '<button class="primary" data-action="goto" data-target="qfCurve">下一节：一张图看量化失真</button>' +
+        return '<button class="primary" data-action="goto" data-target="matlab:0">下一章：MATLAB 彩色实测</button>' +
           '<button data-action="goto" data-target="decode:2">上一节：IDCT</button>';
       }
     },
-    /* 09.2 一张图看懂量化失真：左图量画质，右图量肉眼看到的坏 */
-    {
-      id: 'qfCurve', short: '量化失真', tag: '实验 02',
-      title: '一张图看懂：QF 越小，画质越差、方块越多',
-      lead: '同一块测试窗只改 QF，量 12 档：左边量“画质”，右边量“肉眼能看到的坏”。',
-      principle: '<p><b>左图看画质。</b>纵轴是 PSNR，越高越清楚。线往右下走，说明 QF 越小画质越差。</p>' +
-        '<p><b>右图看看得见的坏。</b>两条线共用同一把尺子（灰度级）：一条数平滑区冒出的方块，一条数边缘外侧的灰白偏差。线往左下走，说明 QF 越小，方块和边缘糊都越多。</p>' +
-        '<p><b>结论。</b>量化越粗，画质越差，方块和边缘糊越明显——正好对应上一页肉眼看到的变化。</p>',
-      formula: 'PSNR = 10·log10(255² / MSE)，越高越好\n方块 / 边缘糊：灰度级，越低越好\n只改 QF；图像、测试窗、编码环节全部锁定',
-      tips: [
-        '左线越低：画质越差',
-        '右边两条线越高：方块、边缘糊越明显',
-        '横轴都按 QF 从小到大读，越靠左越差',
-        '图上标出了 QF 50 与 QF 5 的读数'
-      ],
-      params: function () {
-        const data = qfDistortionData();
-        const rows = data.rows;
-        const at50 = rows.filter(function (row) { return row.quality === 50; })[0] || rows[0];
-        const at5 = rows[0];
-        return [
-          ['档位', rows.length + ' 档（QF 5–' + rows[rows.length - 1].quality + '）'],
-          ['QF 50', 'PSNR ' + at50.psnr.toFixed(1) + ' dB · 方块 ' + at50.blockiness.toFixed(1) + ' 级 · 边缘糊 ' + at50.ringing.toFixed(1) + ' 级'],
-          ['QF 5', 'PSNR ' + at5.psnr.toFixed(1) + ' dB · 方块 ' + at5.blockiness.toFixed(1) + ' 级 · 边缘糊 ' + at5.ringing.toFixed(1) + ' 级'],
-          ['对照', 'QF 5 更糊、方块更多']
-        ];
-      },
-      tools: function () {
-        return '<button class="primary" data-action="goto" data-target="matlab:0">下一章：MATLAB 彩色实测</button>' +
-          '<button data-action="qfdist">重算实验</button>';
-      }
-    },
+    /* 21：原 09.2「一张图看懂量化失真」已下线，保留下标占位 */
+    { id: 'qfCurve', short: '量化失真（已下线）', tag: '实验 02', title: '已下线',
+      lead: '', principle: '', formula: '', tips: [],
+      params: function () { return []; }, tools: function () { return ''; } },
     /* 22：原 09.3「MATLAB 交叉验证」已下线；保留下标占位 */
     { id: 'qfVerify', short: '交叉验证（已下线）', tag: '实验 03', title: '已下线',
       lead: '', principle: '', formula: '', tips: [],
@@ -1484,25 +1460,28 @@
     /* 23：11 章 频带截断（实验三）——不动量化表，直接把 m×m 之外的高频系数清零 */
     {
       id: 'bandLimit', short: '频带截断', tag: '实验 03',
-      title: '频带截断：64 个系数只留左上角 m×m 个',
-      lead: '不动量化表，直接把高频系数清零：m 越小，留下的低频项越少，画面就从清晰一路退成 8×8 马赛克。',
-      principle: '<p><b>换一种“丢法”。</b>前面几章靠量化表把高频系数四舍五入成 0；这一页更直接——把 m×m 之外的系数一律按 0 处理，只看“丢了多少项”会丢成什么样。</p>' +
-        '<p><b>为什么砍右下角。</b>8×8 DCT 把能量集中在左上角：DC 管整块平均亮度，越往右下频率越高、能量越少。只留左上角 m×m 个，相当于给每块套一个固定的低通。</p>' +
-        '<p><b>看得见的结果。</b>m = 1 时整块只剩一个数，8×8 块内所有像素相同——画面立刻变成 8×8 马赛克；m = 4 时轮廓与大致颜色已经回来；m = 8 就是原图。</p>',
-      formula: '只保留 u &lt; m 且 v &lt; m 的系数，共 m² 个\n其余 64 − m² 项置 0，再逐块 IDCT\n保留比例 = m² / 64\nm = 1 → 1 项（只剩 DC）\nm = 4 → 16 项（25%）\nm = 8 → 64 项（100%），PSNR = ∞',
+      title: '频带截断：只留低频 vs 只留高频',
+      lead: '不动量化表，只动“留哪一块系数”：留低频（左上 m×m）与留高频（去掉左上 m×m）各一组，看同样的块、不同的位置差多少。',
+      principle: '<p><b>换一种“丢法”。</b>前面几章靠量化表把高频系数四舍五入成 0；这一页更直接——按位置一刀切，把要丢的系数一律置 0。</p>' +
+        '<p><b>为什么留的是左上角。</b>8×8 DCT 把能量集中在左上角：DC 管整块平均亮度，越往右下频率越高、能量越少。只留左上角 m×m，相当于给每块套一个低通。</p>' +
+        '<p><b>反过来只留高频会怎样。</b>把左上角 m×m 清零、保留其余高频，等于抽掉每块的“平均亮度和大致轮廓”，只留下边缘与纹理——m = 4 时画面只剩灰底上的一层细线，连明暗都认不出来。</p>' +
+        '<p><b>但 PSNR 会骗人。</b>“去掉 DC”仍留着左上角另外 15 个低频项，轮廓其实还在，PSNR 却只有 11 dB 左右，比“只剩 DC”的 27.6 dB 低得多——因为它丢掉的是整块平均亮度，MSE 被整体偏移拖垮。判断画面能不能认出来，要看低频留了多少，而不是 PSNR 或总项数。</p>',
+      formula: '留低频：保留 u &lt; m 且 v &lt; m，共 m² 项，其余置 0\n留高频：清零 u &lt; m 且 v &lt; m，保留其余 64 − m² 项\nm = 4 → 低频 16 项（25%）／高频 48 项（75%）\nm = 1 → 只剩 DC ／ 去掉 DC（保留 63 项）\nPSNR = 10·log10(255² / MSE)，整幅图计算',
       tips: [
-        'm 每加 1，保留项数按平方涨：1 → 4 → 9 → 16',
-        'm = 1 时每块只剩一个灰度，8×8 方格最扎眼',
-        'PSNR 只认数值差：马赛克和整体发糊在数值上可能差不多',
+        '先比同一列：上排全留低频，下排全抽掉低频',
+        '下排越往右低频剩得越少：去 DC(15 项) → 去 4×4(0 项) → 全部置零',
+        'PSNR 低不等于看不出：去掉 DC 发灰但轮廓还在',
         '这一页不动量化表，“坏”的形状与 06 量化页不一样'
       ],
       params: function () {
         const data = bandLimitedData();
+        const low = data.low;
+        const high = data.high;
         return [
-          ['保留项数', data.rows.map(function (row) { return row.order * row.order + ' 项'; }).join(' / ')],
-          ['保留比例', data.rows.map(function (row) { return (100 * row.keepShare).toFixed(1) + '%'; }).join(' / ')],
-          ['PSNR / dB', data.rows.map(function (row) { return row.psnr.toFixed(2); }).join(' / ')],
-          ['对照', 'm = 8 全保留 → PSNR = ∞']
+          ['留低频 4×4', '16 项 · ' + low[4].psnr.toFixed(2) + ' dB'],
+          ['只剩 DC', '1 项 · ' + low[1].psnr.toFixed(2) + ' dB'],
+          ['只留高频 4×4', '48 项 · ' + high[4].psnr.toFixed(2) + ' dB'],
+          ['全部置零', '0 项 · ' + data.none.psnr.toFixed(2) + ' dB']
         ];
       },
       tools: function () { return ''; }
@@ -1545,19 +1524,20 @@
     {
       id: 'samplingQuality', short: '抽样 vs 质量', tag: '实验 05',
       title: '等体积：多留色度，还是把 QF 抬高',
-      lead: '同一张 1024×1024 源图凑到同一个文件大小：是保留更多色度分辨率，还是把量化步长压得更细？三条曲线给出答案。',
+      lead: '同一张 1024×1024 源图凑到同一个文件大小：是保留更多色度分辨率，还是把量化步长压得更细？左图给出三段取舍；右图把 QF=100 时色度被下采样钉死的那条硬上限量出来。',
       principle: '<p><b>为什么不能比同一个 QF。</b>同一个 QF 下 4:4:4 比 4:2:0 大了三成，两张图体积不同，谁好谁坏说不清。要比就先把体积对齐：这一页把三种采样的 QF 从 1 扫到 100，得到三条「文件大小 → 画质」曲线，再在公共区间里取同一体积的点比较——插值，不外推。</p>' +
         '<p><b>抽样省的是什么。</b>4:2:0 把两张色差图各按 2×2 取平均，色度样本只剩四分之一。色差信号本身是低通的，平均几乎不损能量，所以同 QF 下体积能省 29%–38%，画质只掉 0.4–1.1 dB。</p>' +
         '<p><b>交叉点在哪。</b>低码率段 4:2:0 明显占优：40 KB 时它比 4:4:4 高 4.3 dB——不是色度本身值这么多，而是 4:4:4 在 40 KB 已被逼到 QF 4，量化表贴到 255 上限，压缩效率先塌了。到约 134 KB 两条曲线打平，再往上色度分辨率成为瓶颈，4:4:4 反超。</p>' +
-        '<p><b>高码率下 4:2:0 输在色度、赢在亮度。</b>430 KB 时它的 RGB-PSNR 低 1.2 dB，但 Y-PSNR 反而高 3.8 dB：省下的比特全给了亮度，差的全部是色差。这也说明只看亮度 SSIM 会得出反结论。</p>',
-      formula: '横轴：完整 JPEG 文件字节数（含头，KB）\n纵轴：RGB-PSNR = 10·log10(255² / MSE)\n等体积点：三条曲线公共区间内线性插值，不外推\n同 QF 对照：QF 50 时 4:2:0 只用 4:4:4 的 71% 体积\n交叉点：4:2:0 与 4:4:4 ≈ 1.05 bpp（约 134 KB）\n推荐：< 100 KB 用 4:2:0；100–340 KB 用 4:2:2；> 340 KB 用 4:4:4',
+        '<p><b>高码率下 4:2:0 输在色度、赢在亮度。</b>430 KB 时它的 RGB-PSNR 低 1.2 dB，但 Y-PSNR 反而高 3.8 dB：省下的比特全给了亮度，差的全部是色差。这也说明只看亮度 SSIM 会得出反结论。</p>' +
+        '<p><b>右图：哪条才是硬上限。</b>把 QF 拉到 100（量化表全 1），三个采样的亮度完全相同（58.98 dB），差距全在色度。4:2:2 与 4:2:0 的 Cb 分别停在 42.0 / 38.9 dB——下采样把高频平均掉了，码率再高也补不回来，这是硬上限；4:4:4 没有下采样，Cb 到 59.0 dB 仍未见平顶，它只是被 QF=100 截断。</p>',
+      formula: '横轴：完整 JPEG 文件字节数（含头，KB）\n纵轴：RGB-PSNR = 10·log10(255² / MSE)；右图为 Cb-PSNR\n等体积点：三条曲线公共区间内线性插值，不外推\n交点：4:2:2/4:2:0 ≈ 87 KB · 4:2:0/4:4:4 ≈ 134 KB · 4:4:4/4:2:2 ≈ 382 KB\n推荐：< 87 KB 用 4:2:0；87–382 KB 用 4:2:2；> 382 KB 用 4:4:4\nCb 硬上限：4:2:2 42.0 / 4:2:0 38.9 dB（4:4:4 无上限）',
       tips: [
         '同一 QF 下 4:2:0 比 4:4:4 小三成，所以只能按同体积比',
-        '低于交叉点 4:2:0 完胜：40 KB 时高 4.3 dB',
-        '高于约 200 KB 4:4:4 反超，4:2:0 的色差成为主要误差',
-        '4:2:2 在 90–340 KB 一直是小胜的中间档，最省心',
+        '三个交点 87 / 134 / 382 KB 把体积切成三段，每段冠军不同',
+        '低于 87 KB 4:2:0 完胜：40 KB 时高 4.3 dB',
+        '4:2:2 在 87–382 KB 一直是小胜的中间档，最省心',
         '4:2:0 的 Y-PSNR 始终更高：省下的比特全给了亮度',
-        'SSIM 在亮度平面算，所以 4:2:0 全程偏高——别只看它'
+        '右图两条虚线是真正的色度硬上限，4:4:4 没有这条线'
       ],
       params: function () {
         const data = samplingQualityData();
@@ -1575,8 +1555,10 @@
             (data.points.length / 3) + ' 档 QF）'],
           ['等体积点', data.targets.length + ' 个体积（' + data.targets[0] + '–' +
             data.targets[data.targets.length - 1] + ' KB）'],
-          ['交叉点', data.crossoverBpp
-            ? data.crossoverBpp.toFixed(2) + ' bpp · 约 ' + Math.round(data.bppToKB(data.crossoverBpp)) + ' KB'
+          ['交点', data.crossovers.length
+            ? data.crossovers.map(function (item) {
+              return item.a + '/' + item.b + ' ' + Math.round(data.bppToKB(item.bpp)) + ' KB';
+            }).join(' · ')
             : '公共区间内无交叉']
         ];
         if (atQF50['444'] && atQF50['420']) {
@@ -1592,43 +1574,22 @@
           rows.push([high.targetKB + ' KB', 'RGB 差 ' + high420.deltaPsnrTo444.toFixed(2) +
             ' dB · Y 差 ' + (high420.interpYPsnr - high.interpYPsnr).toFixed(2) + ' dB']);
         }
+        /* 右图：QF=100 的色度上限（与 13 章同一批 25 档实测） */
+        const chroma = equalBppData();
+        if (chroma) {
+          const top = chroma.ceilings;
+          rows.push(['Cb 硬上限', '4:2:2 ' + top['422'].cb.toFixed(1) + ' / 4:2:0 ' +
+            top['420'].cb.toFixed(1) + ' dB（下采样封顶）']);
+          rows.push(['4:4:4 的 Cb', top['444'].cb.toFixed(1) + ' dB，未平顶']);
+        }
         return rows;
       },
       tools: function () { return ''; }
     },
-    /* 26：13 章 13.2 色度上限与等画质代价——13.1 说「高码率色度成为瓶颈」，这一页把瓶颈量出来 */
-    {
-      id: 'chromaFloor', short: '色度上限', tag: '实验 05',
-      title: '色度上限：高码率为什么一定输',
-      lead: '把 QF 拉到 100，三张量化表都变成 1（等于不量化），这时剩下的误差只可能来自 DCT 往返取整与色度下采样——三条曲线的天花板就此定死。',
-      principle: '<p><b>瓶颈不是「画得不够细」，是「样本本来就少」。</b>4:2:0 把 Cb/Cr 各按 2×2 取平均，色度样本只剩四分之一；双线性上采样能把图放大回去，补不出被平均掉的高频。所以 QF 100（量化步长全 1）时它的 RGB-PSNR 仍停在 38.9 dB，再往上加码率只是把亮度画得更细，色度一分不涨。</p>' +
-        '<p><b>省下的比特去哪了。</b>同一个 bpp 下 4:2:0 的 Y-PSNR 反而最高——它把色度省下来的位全换成了亮度精度。所以它并不是「画质更差」，而是「预算换了花法」；这也正是只在亮度平面上算的 SSIM 会全程偏向 4:2:0 的原因。</p>' +
-        '<p><b>反过来问体积。</b>既然高码率追不上，那「要同一个 dB 得付多少体积」才是能拿去做决定的口径：26 dB 时 4:2:0 省 41%，33 dB 附近打平，38 dB 反而要多花 23%。</p>',
-      formula: 'QF=100 时量化表全为 1：误差 = DCT 取整 + 色度下采样\nRGB 上限：4:4:4 51.0 / 4:2:2 41.9 / 4:2:0 38.9 dB\nCb 上限：59.0 / 42.0 / 38.9 dB —— 亮度上限三者相同\n等画质代价 = BPP(采样, PSNR) / BPP(4:4:4, PSNR) − 1\n4:2:0 与 4:4:4 在 ≈1.06 bpp（约 134 KB）打平',
-      tips: [
-        'QF=100 时量化表全 1，剩下的误差只有取整与色度下采样',
-        '4:2:0 的 RGB 上限 38.9 dB；它是被色度样本数封顶，不是被量化步长',
-        '同一 bpp 下 4:2:0 的 Y 最高：省下的位全给了亮度',
-        '只看亮度的 SSIM 看不见这笔色度亏损，别拿它单独定案',
-        '34 dB 以上，4:2:0 要多花 5%–24% 体积才追平同一画质'
-      ],
-      params: function () {
-        const data = equalBppData();
-        if (!data) return [['数据', '未找到 results/equal_bpp_*.csv']];
-        return [
-          ['实测点', data.rawCount + ' 组（3 采样 × ' + (data.rawCount / 3) + ' 档 QF）'],
-          ['QF=100 上限', '4:4:4 ' + data.ceilings['444'].psnr.toFixed(1) +
-            ' / 4:2:2 ' + data.ceilings['422'].psnr.toFixed(1) +
-            ' / 4:2:0 ' + data.ceilings['420'].psnr.toFixed(1) + ' dB'],
-          ['Cb 上限', data.ceilings['444'].cb.toFixed(1) + ' / ' +
-            data.ceilings['422'].cb.toFixed(1) + ' / ' +
-            data.ceilings['420'].cb.toFixed(1) + ' dB'],
-          ['等画质打平', data.costCrossover === null ? '区间内无交点' :
-            data.costCrossover.toFixed(1) + ' dB']
-        ];
-      },
-      tools: function () { return ''; }
-    }
+    /* 26：原 13.2「色度上限」已并入 13 章第一页（右图），保留下标占位 */
+    { id: 'chromaFloor', short: '色度上限（已并入 13）', tag: '实验 05', title: '已并入 13 章',
+      lead: '', principle: '', formula: '', tips: [],
+      params: function () { return []; }, tools: function () { return ''; } }
   ];
 
   const FLOW_OVERRIDES = {
@@ -6285,11 +6246,6 @@
     };
   }
 
-  function qfDistortionData() {
-    if (!state.qfDistortion) state.qfDistortion = qfExpRun();
-    return state.qfDistortion;
-  }
-
   /* 09.1 整图彩色对照：只对 Y 通道做量化，Cb/Cr 保持原样后转回 RGB，
      避免把 09.2/09.3 的 12 档曲线也拖到 1024×1024 上重算。 */
   function qfFullDistortionData() {
@@ -6313,67 +6269,6 @@
     return state.qfFullDistortion;
   }
 
-  /* 09.2 只画两张图：左边量画质（PSNR），右边把两种“看得见的坏”放在同一把尺子上。
-     不再用四条各自独立纵轴的曲线——那样每一条都单调，读者看不出结论。 */
-  function drawQuantStory(target, rows) {
-    const ctx = target.ctx;
-    ctx.clearRect(0, 0, target.w, target.h);
-    const gap = 28;
-    const width = (target.w - gap) / 2;
-    const xTicks = [5, 20, 32, 50, 65, 80, 95];
-    const psnrValues = rows.map(function (row) { return row.psnr; });
-    const psnrMin = Math.floor((Math.min.apply(null, psnrValues) - 1) / 5) * 5;
-    const psnrMax = Math.ceil((Math.max.apply(null, psnrValues) + 1) / 5) * 5;
-    const visualValues = [];
-    rows.forEach(function (row) { visualValues.push(row.blockiness, row.ringing); });
-    const visualMax = Math.ceil(Math.max.apply(null, visualValues) / 2) * 2;
-    const at50 = rows.filter(function (row) { return row.quality === 50; })[0];
-    const at5 = rows[0];
-    const callout = function (scales, row, field, text, align) {
-      ctx.save();
-      ctx.fillStyle = '#334155';
-      ctx.font = '600 11px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = align;
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(text, scales.x(row.quality) + (align === 'right' ? -6 : 6), scales.y(row[field]) - 6);
-      ctx.restore();
-    };
-
-    const psnrScales = drawChartFrame(ctx, { x: 0, y: 0, w: width, h: target.h }, {
-      xMin: 5, xMax: 95, yMin: psnrMin, yMax: psnrMax,
-      xTicks: xTicks, yTicks: niceTicks(psnrMin, psnrMax, 4),
-      xLabel: '质量因子 QF（越大越清楚）', yLabel: 'PSNR / dB',
-      title: '画质：线越低越差'
-    });
-    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.psnr]; }), psnrScales,
-      { color: '#1d4ed8', marker: 'circle' });
-    if (at50) callout(psnrScales, at50, 'psnr', 'QF 50 · ' + at50.psnr.toFixed(1) + ' dB', 'right');
-    if (at5) callout(psnrScales, at5, 'psnr', 'QF 5 · ' + at5.psnr.toFixed(1) + ' dB', 'left');
-
-    const visualScales = drawChartFrame(ctx, { x: width + gap, y: 0, w: width, h: target.h }, {
-      xMin: 5, xMax: 95, yMin: 0, yMax: visualMax,
-      xTicks: xTicks, yTicks: niceTicks(0, visualMax, 4),
-      xLabel: '质量因子 QF（越小越糟）', yLabel: '灰度级',
-      title: '看得见的坏：线越高越明显'
-    });
-    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.blockiness]; }), visualScales,
-      { color: '#0f766e', marker: 'circle' });
-    drawLineSeries(ctx, rows.map(function (row) { return [row.quality, row.ringing]; }), visualScales,
-      { color: '#7c3aed', marker: 'square' });
-    ctx.save();
-    ctx.font = '11px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#0f766e';
-    ctx.fillText('● 方块（块效应）', visualScales.x(95), 4);
-    ctx.fillStyle = '#7c3aed';
-    ctx.fillText('■ 边缘糊（细节偏差）', visualScales.x(95), 20);
-    ctx.restore();
-    if (at50) callout(visualScales, at50, 'ringing', 'QF 50 · ' + at50.ringing.toFixed(1) + ' 级', 'right');
-    if (at5) callout(visualScales, at5, 'ringing', 'QF 5 · ' + at5.ringing.toFixed(1) + ' 级', 'left');
-  }
-
-  /* 实验页顶部的实验名标签：09 章两页同属实验一，10 章是实验二，截图一看就知道在讲哪条实验 */
   function experimentChip(code, name, note) {
     return '<div class="exp-chip"><b>' + escapeHTML(code) + '</b><span>' + escapeHTML(name) + '</span>' +
       (note ? '<em>' + escapeHTML(note) + '</em>' : '') + '</div>';
@@ -6436,28 +6331,6 @@
       '</div>';
     const target = setupCanvas('qfSplit', size, size, size);
     if (target) drawQfSplit(target, data);
-  }
-
-  /* 09.2：两张图 + 一句话结论；四组指标不再堆在页脚，只在图上标出两个读数 */
-  function renderQfCurveStep() {
-    const data = qfDistortionData();
-    const rows = data.rows;
-    const at50 = rows.filter(function (row) { return row.quality === 50; })[0] || rows[0];
-    const at5 = rows[0];
-    stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验一', '量化失真实验', '同一块 192×192 测试窗 · 12 档 QF：把坏量出来') +
-      '<figure class="qfexp-charts">' + canvasTag('qfChart', '画质与可见失真随 QF 的变化') +
-      '<figcaption>左：画质（PSNR）；右：方块与边缘糊，两条线共用灰度级纵轴</figcaption></figure>' +
-      matlabTakeawayHTML('结论', 'QF 从 ' + at50.quality + ' 降到 ' + at5.quality + '：画质 ' +
-        at50.psnr.toFixed(1) + ' → ' + at5.psnr.toFixed(1) + ' dB，方块 ' +
-        at50.blockiness.toFixed(1) + ' → ' + at5.blockiness.toFixed(1) + ' 级，边缘糊 ' +
-        at50.ringing.toFixed(1) + ' → ' + at5.ringing.toFixed(1) + ' 级。' +
-        '<b>量化越粗，画质越差，方块和边缘糊越明显。</b>') +
-      '<div class="qfexp-legend"><b>怎么读</b><br>横轴都是 QF，越往左量化越粗。左线越低越差；右边两条线越高，肉眼看到的方块和边缘糊越多。</div>' +
-      '</div>';
-    /* 430 → 400：顶部多了一条实验名标签，图上不放高一点，1280×720 会顶出首屏 */
-    const target = setupCanvas('qfChart', 1200, 400);
-    if (target) drawQuantStory(target, rows);
   }
 
   /* 静态页与逐项动画共用同一误差量程，避免颜色含义在播放过程中漂移。 */
@@ -6570,7 +6443,11 @@
       w: Math.max(20, box.w - pad.left - pad.right),
       h: Math.max(20, box.h - pad.top - pad.bottom)
     };
-    const toX = function (value) { return plot.x + (value - config.xMin) / (config.xMax - config.xMin) * plot.w; };
+    /* xLog=true 时横轴按对数映射：低频段（低 bpp）的几个点不会再挤在原点附近 */
+    const ratio = config.xLog
+      ? function (value) { return (Math.log(value) - Math.log(config.xMin)) / (Math.log(config.xMax) - Math.log(config.xMin)); }
+      : function (value) { return (value - config.xMin) / (config.xMax - config.xMin); };
+    const toX = function (value) { return plot.x + ratio(value) * plot.w; };
     const toY = function (value) { return plot.y + plot.h - (value - config.yMin) / (config.yMax - config.yMin) * plot.h; };
 
     ctx.save();
@@ -6642,7 +6519,8 @@
     ctx.stroke();
   }
 
-  function drawLineSeries(ctx, points, scales, style) {
+  /* withMarkers=false 时不落标记：实测点密集（一行 100 个）时只连线才读得清 */
+  function drawLineSeries(ctx, points, scales, style, withMarkers) {
     if (!points.length) return;
     ctx.save();
     ctx.beginPath();
@@ -6657,9 +6535,11 @@
     ctx.setLineDash(style.dash || []);
     ctx.stroke();
     ctx.setLineDash([]);
-    points.forEach(function (point) {
-      chartMarker(ctx, style.marker, scales.x(point[0]), scales.y(point[1]), style.color);
-    });
+    if (withMarkers !== false) {
+      points.forEach(function (point) {
+        chartMarker(ctx, style.marker, scales.x(point[0]), scales.y(point[1]), style.color);
+      });
+    }
     ctx.restore();
   }
 
@@ -6695,6 +6575,27 @@
     };
   }
 
+  /* R-D 曲线用 MATLAB 逐档扫出的密集实测点（QF 1–100 的 60 档 × 3 采样，共 180 组），
+     来自 web/matlab_results.js 里的 samplingQuality.curve，与 13 章等体积实验同一个编码器、
+     同一张图；不做任何插值，点与点之间直接用实测值连线。 */
+  function colorCurveData() {
+    const results = window.MATLAB_RESULTS;
+    const quality = results && results.samplingQuality;
+    if (!quality || !Array.isArray(quality.curve) || !quality.curve.length) return null;
+    const pixels = quality.width * quality.height;
+    return {
+      points: quality.curve.map(function (item) {
+        return {
+          quality: item.quality,
+          subsampling: item.subsampling,
+          fileBytes: item.fileBytes,
+          bpp: item.fileBytes * 8 / pixels,
+          psnr: item.psnr
+        };
+      })
+    };
+  }
+
   function colorSeries(data, subsampling, field, axis) {
     return data.points
       .filter(function (point) { return point.subsampling === subsampling; })
@@ -6716,32 +6617,44 @@
     const gap = { x: 56, y: 44 };
     const panelW = (target.w - 24 - gap.x * (cols - 1)) / cols;
     const panelH = (target.h - 8 - gap.y * (rows - 1)) / rows;
-    const qualities = data.reference.qualities;
+    const qualityValues = data.points.map(function (point) { return point.quality; });
+    const qMin = Math.min.apply(null, qualityValues);
+    const qMax = Math.max.apply(null, qualityValues);
+    const qualityTicks = niceTicks(qMin, qMax, 5);
+    if (qualityTicks.indexOf(qMin) < 0) qualityTicks.unshift(qMin);
 
     const extremes = data.points.reduce(function (acc, point) {
       return {
         minPsnr: Math.min(acc.minPsnr, point.psnr),
         maxPsnr: Math.max(acc.maxPsnr, point.psnr),
+        minBpp: Math.min(acc.minBpp, point.bpp),
         maxBpp: Math.max(acc.maxBpp, point.bpp)
       };
-    }, { minPsnr: Infinity, maxPsnr: -Infinity, maxBpp: 0 });
-    const xMax = Math.ceil(extremes.maxBpp * 1.04 * 2) / 2;
-    const yMin = Math.floor((extremes.minPsnr - 1) / 5) * 5;
-    const yMax = Math.ceil((extremes.maxPsnr + 1) / 5) * 5;
+    }, { minPsnr: Infinity, maxPsnr: -Infinity, minBpp: Infinity, maxBpp: 0 });
+    const xMax = Math.ceil(extremes.maxBpp * 1.15 * 2) / 2;
+    /* 上下限贴着数据取：原来 20–25 dB 和 51–55 dB 两段空白把曲线压成中间一条窄带 */
+    const yMin = Math.floor((extremes.minPsnr - 0.5) / 2.5) * 2.5;
+    const yMax = Math.ceil((extremes.maxPsnr + 0.5) / 2.5) * 2.5;
+    /* 横轴取对数：bpp 从 0.15 到 11 跨了近两个数量级，线性轴会把 0.2–0.5 这段
+       三条曲线的交汇与反转压成一条竖线，正好是这张图要讲的重点 */
+    const xMin = Math.max(0.05, Math.round(extremes.minBpp * 0.65 * 100) / 100);
+    const rateTicks = [0.2, 0.5, 1, 2, 5, 10].filter(function (value) {
+      return value >= xMin && value <= xMax;
+    });
 
     const rateBox = { x: 12, y: 4, w: panelW, h: panelH };
     const rateScales = drawChartFrame(ctx, rateBox, {
-      xMin: 0, xMax: xMax, yMin: yMin, yMax: yMax,
-      xTicks: niceTicks(0, xMax, 5),
-      yTicks: niceTicks(yMin, yMax, 4),
-      xLabel: 'bpp（完整文件，1024²）',
+      xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax, xLog: true,
+      xTicks: rateTicks,
+      yTicks: niceTicks(yMin, yMax, 6),
+      xLabel: 'bpp（完整文件，1024²，log 刻度）',
       yLabel: 'PSNR / dB',
-      xFormat: function (value) { return value < 10 ? value.toFixed(1) : String(Math.round(value)); },
+      xFormat: function (value) { return value < 1 ? value.toFixed(1) : String(value); },
       yFormat: function (value) { return String(Math.round(value)); },
       title: '画质：文件越大，画质越好'
     });
     MATLAB_SUBSAMPLING_STYLE.forEach(function (style) {
-      drawLineSeries(ctx, colorSeries(data, style.key, 'psnr', 'bpp'), rateScales, style);
+      drawLineSeries(ctx, colorSeries(data, style.key, 'psnr', 'bpp'), rateScales, style, false);
     });
 
     /* 体积比要用 4:4:4 自己当分母，所以先按 QF 建一张基准表 */
@@ -6774,9 +6687,9 @@
       h: panelH
     };
     const ratioScales = drawChartFrame(ctx, ratioBox, {
-      xMin: qualities[0], xMax: qualities[qualities.length - 1],
+      xMin: qMin, xMax: qMax,
       yMin: ratioMin, yMax: maxRatio + 5,
-      xTicks: [qualities[0], qualities[3], qualities[6], qualities[qualities.length - 1]],
+      xTicks: qualityTicks,
       yTicks: niceTicks(ratioMin, maxRatio + 5, 3),
       xLabel: '质量因子 QF',
       yLabel: '体积占 4:4:4 的 %',
@@ -6784,7 +6697,7 @@
       yFormat: function (value) { return value.toFixed(0) + '%'; },
       title: '体积：4:2:0 最省'
     });
-    ratioSeries.forEach(function (item) { drawLineSeries(ctx, item.points, ratioScales, item.style); });
+    ratioSeries.forEach(function (item) { drawLineSeries(ctx, item.points, ratioScales, item.style, false); });
 
     /* 100% 参考线：4:4:4 自己，两条线都在它下面 */
     const hundredY = ratioScales.y(100);
@@ -6793,21 +6706,23 @@
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(ratioScales.x(qualities[0]), hundredY);
-    ctx.lineTo(ratioScales.x(qualities[qualities.length - 1]), hundredY);
+    ctx.moveTo(ratioScales.x(qMin), hundredY);
+    ctx.lineTo(ratioScales.x(qMax), hundredY);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#7c8ba1';
     ctx.font = '10px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('4:4:4 = 100%', ratioScales.x(qualities[qualities.length - 1]), hundredY - 2);
+    ctx.fillText('4:4:4 = 100%', ratioScales.x(qMax), hundredY - 2);
     ctx.restore();
   }
 
   function renderMatlabColorStep() {
     const data = colorReferenceData();
-    const caption = '同一张 1024×1024 风景照片的 30 组实测：左 = 画质随文件码率的变化，右 = 同一 QF 下三种采样的体积比。';
+    /* 曲线用全 QF 的密集实测点，结论仍取 30 组那套的首尾档 */
+    const curve = colorCurveData() || data;
+    const caption = '同一张 1024×1024 风景照片：左 = 画质随文件码率的变化，右 = 同一 QF 下三种采样的体积比（均为 MATLAB 逐档实测点，未做插值）。';
     let takeaway = '';
     /* 数据来源那行不再显示（答辩页只看结论）；只有数据缺失时才把补救提示留在页面上 */
     let missing = '<p class="note">未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。</p>';
@@ -6823,15 +6738,20 @@
           (midBase.psnr - midSmall.psnr).toFixed(1) + ' dB。<b>少采颜色，文件明显变小，画质几乎不变。</b>');
       }
     }
-    stage.innerHTML = experimentChip('实验二', '彩色率失真实验',
-      'QF 5–100 × 4:4:4 / 4:2:2 / 4:2:0 · 30 组实测') +
+    /* 档位与组数按实测数据现算，换扫描范围时这句不会说错 */
+    const chipQualities = curve ? curve.points.map(function (point) { return point.quality; }) : [];
+    const chipText = curve
+      ? 'QF ' + Math.min.apply(null, chipQualities) + '–' + Math.max.apply(null, chipQualities) +
+        ' 逐档 × 4:4:4 / 4:2:2 / 4:2:0 · ' + curve.points.length + ' 组实测'
+      : '未找到实测数据';
+    stage.innerHTML = experimentChip('实验二', '彩色率失真实验', chipText) +
       matlabLegendHTML(MATLAB_SUBSAMPLING_STYLE) +
       '<figure>' + canvasTag('matlabColorChart', caption) + '<figcaption>' + caption + '</figcaption></figure>' +
       takeaway + missing;
-    if (!data) return;
+    if (!curve) return;
     const narrow = SMALL_SCREEN;
     drawColorCostPanels(setupCanvas('matlabColorChart', narrow ? 420 : 900, narrow ? 700 : 350),
-      data, narrow ? 1 : 2);
+      curve, narrow ? 1 : 2);
   }
 
   /* ------------------------------------------------------------------ */
@@ -6841,8 +6761,10 @@
 
   let bandLimitCache = null;
 
-  /* 逐块把 8×8 的 DCT 系数按 m×m 截断后反变换，返回整幅亮度面 */
-  function bandLimitPlane(plane, width, height, order) {
+  /* 逐块把 8×8 的 DCT 系数按 m×m 截断后反变换，返回整幅亮度面。
+     keepHigh = false：只留左上 m×m 的低频（其余清零）
+     keepHigh = true ：去掉左上 m×m 的低频，只留其余高频 */
+  function bandLimitPlane(plane, width, height, order, keepHigh) {
     const out = new Float32Array(width * height);
     const block = new Float64Array(64);
     for (let blockY = 0; blockY < height; blockY += 8) {
@@ -6855,7 +6777,8 @@
         const coefficients = Codec.dct2(block);
         for (let u = 0; u < 8; u++) {
           for (let v = 0; v < 8; v++) {
-            if (u >= order || v >= order) coefficients[u * 8 + v] = 0;
+            const inCorner = u < order && v < order;
+            if (keepHigh ? inCorner : !inCorner) coefficients[u * 8 + v] = 0;
           }
         }
         const spatial = Codec.idct2(coefficients);
@@ -6877,19 +6800,26 @@
     const width = sample.width;
     const height = sample.height;
     const planes = Codec.rgbToYCbCr(rgb, width, height);
-    const orders = [1, 2, 4];
-    const rows = orders.map(function (order) {
-      const recon = bandLimitPlane(planes.y, width, height, order);
+    const run = function (order, keepHigh) {
+      const recon = bandLimitPlane(planes.y, width, height, order, keepHigh);
       const out = Codec.ycbcrToRgb(recon, planes.cb, planes.cr, width, height);
+      const keepCount = keepHigh ? 64 - order * order : order * order;
       return {
         order: order,
-        keepCount: order * order,
-        keepShare: order * order / 64,
+        keepHigh: keepHigh,
+        keepCount: keepCount,
+        keepShare: keepCount / 64,
         rgb: out,
         psnr: Codec.psnr(rgb, out)
       };
-    });
-    bandLimitCache = { width: width, height: height, rgb: rgb, rows: rows };
+    };
+    const low = {};
+    [1, 4].forEach(function (order) { low[order] = run(order, false); });
+    const high = {};
+    [1, 4].forEach(function (order) { high[order] = run(order, true); });
+    /* order = 0：一个系数都不留，整块亮度恒为 0（+128 后是中性灰），只剩色度还在 */
+    const none = run(0, false);
+    bandLimitCache = { width: width, height: height, rgb: rgb, low: low, high: high, none: none };
     return bandLimitCache;
   }
 
@@ -6901,9 +6831,9 @@
   }
 
   /* 8×8 系数保留图：一个格子 = 一个 DCT 系数，左上角是 DC，
-     向右 = 水平频率升高，向下 = 垂直频率升高。
-     保留区按频率深浅渐变（越靠 DC 越深），置零区留白，边界一眼可辨。 */
-  function drawBandMap(target, order) {
+     向右 = 水平频率升高，向下 = 垂直频率升高。蓝 = 保留，淡灰 = 置零。
+     keepHigh = true 时反过来只保留下半/右半的高频，被清零的左上角用虚线框标出。 */
+  function drawBandMap(target, order, keepHigh) {
     if (!target) return;
     const ctx = target.ctx;
     const box = target.w;
@@ -6911,12 +6841,13 @@
     ctx.clearRect(0, 0, box, box);
     for (let u = 0; u < 8; u++) {
       for (let v = 0; v < 8; v++) {
-        const keep = u < order && v < order;
+        const inCorner = u < order && v < order;
+        const keep = keepHigh ? !inCorner : inCorner;
         let fill = '#f4f7fb';
         if (keep && u === 0 && v === 0) {
           fill = '#0f766e';
         } else if (keep) {
-          const k = order > 1 ? (u + v) / (2 * (order - 1)) : 0;
+          const k = keepHigh ? (u + v) / 14 : (order > 1 ? (u + v) / (2 * (order - 1)) : 0);
           fill = 'hsl(219, 76%, ' + (40 + 16 * k).toFixed(0) + '%)';
         }
         ctx.fillStyle = fill;
@@ -6926,68 +6857,87 @@
         ctx.strokeRect(v * step + 0.5, u * step + 0.5, step - 1, step - 1);
       }
     }
-    /* 外框；m<8 时再用深蓝描出保留区边界 */
+    /* 外框 */
     ctx.strokeStyle = '#c8d4e4';
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, box - 1, box - 1);
-    if (order < 8) {
-      ctx.strokeStyle = '#1e40af';
-      ctx.lineWidth = 1.5;
+    /* 低频边界：留低频时实线标出保留区，留高频时虚线标出被清零的左上角 */
+    if (order > 0 && order < 8) {
       const edge = step * order;
+      ctx.beginPath();
+      if (keepHigh) {
+        ctx.setLineDash([3, 2]);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.2;
+      } else {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#1e40af';
+        ctx.lineWidth = 1.5;
+      }
       ctx.strokeRect(0.75, 0.75, edge - 0.5, edge - 0.5);
+      ctx.setLineDash([]);
     }
   }
 
   function renderBandLimitStep() {
     const data = bandLimitedData();
-    /* 每块右侧要多挂一张 8×8 系数图，图的边长先按列宽收一次，
-       保证 2 列「图 + 系数图」仍能落在演示台宽度内 */
+    /* 6 块排 3 列 × 2 行：每块右侧挂一张 8×8 系数图，图的边长按列宽收一次 */
     const avail = Math.max(340, (stage.clientWidth || 1200) - 90);
-    const size = Math.max(120, Math.min(bandTileSize(), Math.floor((avail - 70) / 2 / 1.42)));
+    const size = Math.max(110, Math.min(bandTileSize(), Math.floor((avail - 90) / 3 / 1.42)));
     const mapSize = Math.round(size * 0.42);
-    const byOrder = {};
-    data.rows.forEach(function (row) { byOrder[row.order] = row; });
+    const low = data.low;
+    const high = data.high;
+    /* 上排 = 保留低频的三张（还认得出画面），下排 = 抽掉低频的三张（只剩灰底与边缘）。
+       "全部置零"放在"原图"正下方：同一列就是"最全"与"全丢"的直接对照。 */
     const tiles = [
-      { id: 'bandFull', order: 8, caption: 'm = 8 · 保留 64 项（原图）', rgb: data.rgb },
-      { id: 'band4', order: 4, caption: 'm = 4 · 保留 16 项 · ' + byOrder[4].psnr.toFixed(1) + ' dB', rgb: byOrder[4].rgb },
-      { id: 'band2', order: 2, caption: 'm = 2 · 保留 4 项 · ' + byOrder[2].psnr.toFixed(1) + ' dB', rgb: byOrder[2].rgb },
-      { id: 'band1', order: 1, caption: 'm = 1 · 只剩 DC · ' + byOrder[1].psnr.toFixed(1) + ' dB', rgb: byOrder[1].rgb }
+      { id: 'bandFull', order: 8, keepHigh: false, mapCap: '64 / 64 项',
+        caption: '原图 · 64 项', rgb: data.rgb },
+      { id: 'bandLow4', order: 4, keepHigh: false, mapCap: '16 / 64 项',
+        caption: '只留低频 4×4 · 16 项 · ' + low[4].psnr.toFixed(1) + ' dB', rgb: low[4].rgb },
+      { id: 'bandLow1', order: 1, keepHigh: false, mapCap: '1 / 64 项',
+        caption: '只剩 DC · 1 项 · ' + low[1].psnr.toFixed(1) + ' dB', rgb: low[1].rgb },
+      { id: 'bandNone', order: 0, keepHigh: false, mapCap: '0 / 64 项',
+        caption: '全部置零 · 0 项 · ' + data.none.psnr.toFixed(1) + ' dB', rgb: data.none.rgb },
+      { id: 'bandHigh4', order: 4, keepHigh: true, mapCap: '48 / 64 项',
+        caption: '只留高频（去掉 4×4）· 48 项 · ' + high[4].psnr.toFixed(1) + ' dB', rgb: high[4].rgb },
+      { id: 'bandHigh1', order: 1, keepHigh: true, mapCap: '63 / 64 项',
+        caption: '去掉 DC（只留高频）· 63 项 · ' + high[1].psnr.toFixed(1) + ' dB', rgb: high[1].rgb }
     ];
-    /* 全图缩到 400px 时 8×8 块只有 3px，方块看不出来：四张都取同一块 256×256 局部放大，
-       每一格 8×8 占 12.5px，马赛克一眼可见。PSNR 仍是整幅图算的。 */
+    /* 全图缩到 400px 时 8×8 块只有 3px，方块看不出来：六张都取同一块 256×256 局部放大。
+       PSNR 仍是整幅图算的。
+       取景放在远景山脊与天空交界处（画面高度 28%）：上半是平滑的天空与云海，下半是山脊
+       的硬边缘，低频截断时天空出断层、山脊变糊，两种失真一块画面里都能看到。 */
     const cropSize = Math.round(data.width / 4);
     const cropRegion = {
       x: Math.round((data.width - cropSize) / 2 / 8) * 8,
-      y: Math.round((data.height - cropSize) / 2 / 8) * 8 + 96,
+      y: Math.round(data.height * 0.28 / 8) * 8,
       size: cropSize
     };
     stage.innerHTML = '<div class="qfexp">' +
       experimentChip('实验三', '频带截断实验',
-        '同一块 ' + cropSize + '×' + cropSize + ' 局部 · 只留前 m×m 个低频系数') +
-      '<div class="band-grid" style="width:' + (2 * (size + mapSize + 12) + 20) + 'px">' +
+        '远山与天空交界处的 ' + cropSize + '×' + cropSize + ' 局部 · 只留低频 vs 只留高频') +
+      '<div class="band-grid" style="width:' + (3 * (size + mapSize + 12) + 40) + 'px">' +
       tiles.map(function (tile) {
         return '<figure><div class="band-tile">' +
           '<canvas id="' + tile.id + '" style="width:' + size + 'px"></canvas>' +
           '<div class="band-map-wrap">' +
           '<canvas id="' + tile.id + 'Map" class="band-map" style="width:' + mapSize + 'px" ' +
-          'role="img" aria-label="8×8 系数保留示意：保留左上 ' + tile.order + '×' + tile.order + ' 项"></canvas>' +
-          '<span class="band-map-cap">' + tile.order + '×' + tile.order + ' / 64 项</span>' +
+          'role="img" aria-label="8×8 系数保留示意：' +
+          (tile.order === 0 ? '全部置零' : (tile.keepHigh ? '去掉左上 ' : '保留左上 ') +
+            tile.order + '×' + tile.order + ' 项') + '"></canvas>' +
+          '<span class="band-map-cap">' + tile.mapCap + '</span>' +
           '</div>' +
           '</div><figcaption>' + escapeHTML(tile.caption) + '</figcaption></figure>';
       }).join('') +
       '</div>' +
-      '<p class="note" style="text-align:center;margin:8px 0 0">' +
-      '右侧小格 = 一个 8×8 块的 64 个 DCT 系数：左上角是 DC（青色），' +
-      '向右 = 水平频率升高，向下 = 垂直频率升高；' +
-      '<b>蓝 = 保留（越靠左上越深，即越低频），灰 = 置零</b>。</p>' +
-      matlabTakeawayHTML('结论', '只留 1 项（' + (100 * byOrder[1].keepShare).toFixed(1) +
-        '%）时画面退成 8×8 马赛克，PSNR 只剩 ' + byOrder[1].psnr.toFixed(1) +
-        ' dB；留到 4×4（25%）轮廓和颜色就基本回来了。<b>低频项承担了绝大部分信息，这就是 JPEG 敢把高频大量置零的原因。</b>') +
+      matlabTakeawayHTML('结论', '<b>低频决定画面</b>：留 16 项低频还有 ' + low[4].psnr.toFixed(1) +
+        ' dB，只剩 DC 也还有 ' + low[1].psnr.toFixed(1) + ' dB；留 48 项高频只剩 ' +
+        high[4].psnr.toFixed(1) + ' dB，画面只剩灰底与边缘——项数多，不代表信息多。') +
       '</div>';
     tiles.forEach(function (tile) {
       const target = setupCanvas(tile.id, size, size, size);
       if (target) drawRGBCropInto(target, tile.rgb, data.width, data.height, cropRegion);
-      drawBandMap(setupCanvas(tile.id + 'Map', mapSize, mapSize, mapSize), tile.order);
+      drawBandMap(setupCanvas(tile.id + 'Map', mapSize, mapSize, mapSize), tile.order, tile.keepHigh);
     });
   }
 
@@ -7034,6 +6984,14 @@
   function qfValuePanelSize() {
     const width = Math.max(300, Math.min(620, Math.floor(((stage.clientWidth || 1200) - 90) / 3)));
     const height = Math.max(300, Math.min(760, Math.round(stageViewportHeight() - 200)));
+    return { width: width, height: height };
+  }
+
+  /* 13 章一页两图：按两列摊满演示台，高度再按宽度收一次，避免又窄又高 */
+  function qvPairPanelSize() {
+    const gap = 22;
+    const width = Math.max(320, Math.min(640, Math.floor(((stage.clientWidth || 1200) - 90 - gap) / 2)));
+    const height = Math.max(300, Math.min(760, Math.round(stageViewportHeight() - 200), Math.round(width * 1.15)));
     return { width: width, height: height };
   }
 
@@ -7330,23 +7288,24 @@
     return x === last[0] ? last[1] : NaN;
   }
 
-  /* 4:2:0 与 4:4:4 的 PSNR 交叉点：在公共 bpp 区间上取 256 点网格找变号区间，
-     再线性插值。算法与 MATLAB 侧 crossover_point() 一致。没有交点返回 null。 */
-  function samplingCrossover(seriesBpp, lowBpp, highBpp) {
-    if (!(highBpp > lowBpp)) return null;
+  /* 任意两条曲线的全部交点：在两者的公共 bpp 区间上取 256 点网格找变号区间，
+     再线性插值。算法与 MATLAB 侧 crossover_point() 一致，只是这里不提前 return。 */
+  function samplingCrossings(seriesBpp, keyA, keyB, lowBpp, highBpp) {
+    if (!(highBpp > lowBpp)) return [];
+    const found = [];
     let previous = null;
     for (let i = 0; i <= 255; i++) {
       const x = lowBpp + (highBpp - lowBpp) * i / 255;
-      const difference = samplingInterp(seriesBpp['420'], x) - samplingInterp(seriesBpp['444'], x);
+      const difference = samplingInterp(seriesBpp[keyA], x) - samplingInterp(seriesBpp[keyB], x);
       if (previous && isFinite(previous.difference) && isFinite(difference) &&
         previous.difference !== 0 && difference !== 0 &&
         (previous.difference > 0) !== (difference > 0)) {
         const weight = previous.difference / (previous.difference - difference);
-        return previous.x + weight * (x - previous.x);
+        found.push(previous.x + weight * (x - previous.x));
       }
       previous = { x: x, difference: difference };
     }
-    return null;
+    return found;
   }
 
   function samplingQualityData() {
@@ -7376,7 +7335,6 @@
       return map;
     };
     const psnrSeries = build('psnr');
-    const ssimSeries = build('ssim');
     const ySeries = build('yPsnr');
     const lowBpp = Math.max.apply(null, ['444', '422', '420'].map(function (key) {
       return psnrSeries[key][0][0];
@@ -7385,6 +7343,24 @@
       const series = psnrSeries[key];
       return series[series.length - 1][0];
     }));
+    /* 三条曲线两两求交，按交点体积升序：这三段界线才是取舍的完整答案 */
+    const crossingsOf = function (keyA, keyB) {
+      const seriesA = psnrSeries[keyA];
+      const seriesB = psnrSeries[keyB];
+      const low = Math.max(seriesA[0][0], seriesB[0][0]);
+      const high = Math.min(seriesA[seriesA.length - 1][0], seriesB[seriesB.length - 1][0]);
+      return samplingCrossings(psnrSeries, keyA, keyB, low, high).map(function (bpp) {
+        return {
+          a: keyA,
+          b: keyB,
+          bpp: bpp,
+          psnr: (samplingInterp(seriesA, bpp) + samplingInterp(seriesB, bpp)) / 2
+        };
+      });
+    };
+    const crossovers = crossingsOf('422', '420')
+      .concat(crossingsOf('420', '444'), crossingsOf('444', '422'))
+      .sort(function (left, right) { return left.bpp - right.bpp; });
     const matched = block.matched.slice().sort(function (a, b) {
       if (a.targetKB !== b.targetKB) return a.targetKB - b.targetKB;
       return a.subsampling < b.subsampling ? -1 : 1;
@@ -7399,11 +7375,10 @@
       matched: matched,
       targets: targets,
       psnr: psnrSeries,
-      ssim: ssimSeries,
       yPsnr: ySeries,
       lowBpp: lowBpp,
       highBpp: highBpp,
-      crossoverBpp: samplingCrossover(psnrSeries, lowBpp, highBpp),
+      crossovers: crossovers,
       at: function (targetKB, key) {
         return matched.filter(function (row) {
           return row.targetKB === targetKB && row.subsampling === key;
@@ -7454,13 +7429,12 @@
     };
   }
 
-  /* ① ② 同一体积下的 PSNR / SSIM 三条曲线；mode 决定画哪条指标 */
-  function drawSamplingCurves(target, data, mode, markCrossover) {
+  /* 同一体积下的 RGB-PSNR：三种采样各一条曲线 */
+  function drawSamplingCurves(target, data, markCrossover) {
     if (!target) return;
     const ctx = target.ctx;
     ctx.clearRect(0, 0, target.w, target.h);
-    const field = mode === 'ssim' ? 'ssim' : 'psnr';
-    const series = mode === 'ssim' ? data.ssim : data.psnr;
+    const series = data.psnr;
     /* 只画到最高目标体积的 1.15 倍：4:4:4 在 QF 100 会冲到 51 dB，把 400 KB 以上的
        陡升一起画进来，会把 40–430 KB 的比较区间压成一条扁线，反而看不清交叉点。 */
     const displayMaxKB = Math.max.apply(null, data.targets) * 1.15;
@@ -7481,18 +7455,15 @@
     const axis = samplingLogAxis(minKB, maxKB);
     /* 上下各留 4% 余量：曲线贴着画布顶边时读不出它是“到头了”还是“被裁了” */
     const margin = (maxValue - minValue) * 0.04;
-    const yLow = mode === 'ssim'
-      ? Math.floor((minValue - margin) * 50) / 50
-      : Math.floor((minValue - margin) / 2) * 2;
-    const yHigh = mode === 'ssim' ? 1 : Math.ceil((maxValue + margin) / 2) * 2;
+    const yLow = Math.floor((minValue - margin) / 2) * 2;
+    const yHigh = Math.ceil((maxValue + margin) / 2) * 2;
     const scales = drawChartFrame(ctx, { x: 0, y: 0, w: target.w, h: target.h }, {
       xMin: axis.low, xMax: axis.high, yMin: yLow, yMax: yHigh,
       xTicks: axis.ticks(), yTicks: niceTicks(yLow, yHigh, 5),
       xFormat: axis.format,
-      yFormat: mode === 'ssim' ? function (value) { return value.toFixed(2); } : undefined,
       xLabel: '完整 JPEG 文件大小 / KB（对数刻度）',
-      yLabel: mode === 'ssim' ? 'SSIM（亮度平面）' : 'RGB-PSNR / dB',
-      title: mode === 'ssim' ? 'SSIM：只在亮度平面上算' : '同一体积下的画质：谁在上面谁划算'
+      yLabel: 'RGB-PSNR / dB',
+      title: '同一体积下的画质：谁在上面谁划算'
     });
 
     /* 等体积比较点：竖虚线，和下方结论条里的那几个体积一一对应 */
@@ -7518,25 +7489,35 @@
       strokeSeries(ctx, points, scales, style.color, style.dash);
     });
 
-    if (markCrossover && data.crossoverBpp) {
-      const crossoverKB = data.bppToKB(data.crossoverBpp);
-      const crossoverValue = samplingInterp(series['420'], data.crossoverBpp);
-      const x = scales.x(axis.forward(crossoverKB));
-      const y = scales.y(crossoverValue);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff';
-      ctx.fill();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.font = '700 10px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#334155';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText('交叉 ' + Math.round(crossoverKB) + ' KB', x + 8, y - 6);
-      ctx.restore();
+    /* 三个交点各标一处：文字左右交替，相邻两个不会叠在一起；
+       白色描边垫底，压在曲线上也读得清 */
+    if (markCrossover) {
+      (data.crossovers || []).forEach(function (cross, index) {
+        const crossoverKB = data.bppToKB(cross.bpp);
+        if (crossoverKB > displayMaxKB) return;
+        const x = scales.x(axis.forward(crossoverKB));
+        const y = scales.y(cross.psnr);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        const label = cross.a + ' 与 ' + cross.b + ' · ' + Math.round(crossoverKB) + ' KB';
+        const toLeft = index % 2 === 0;
+        ctx.font = '700 10px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = toLeft ? 'right' : 'left';
+        ctx.textBaseline = 'bottom';
+        const textX = x + (toLeft ? -9 : 9);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fff';
+        ctx.strokeText(label, textX, y - 6);
+        ctx.fillStyle = '#334155';
+        ctx.fillText(label, textX, y - 6);
+        ctx.restore();
+      });
     }
 
     samplingLegend(ctx, { x: scales.plot.x + 10, y: scales.plot.y + 12 },
@@ -7545,124 +7526,62 @@
       }));
   }
 
-  /* ③ 相对 4:4:4 的差值：正数 = 抽样更划算，负数 = 保真度更划算。
-     两条线分别是 4:2:2 与 4:2:0，零线就是“打平”的位置。 */
-  function drawSamplingDelta(target, data) {
-    if (!target) return;
-    const ctx = target.ctx;
-    ctx.clearRect(0, 0, target.w, target.h);
-    const rows = [];
-    let minKB = Infinity;
-    let maxKB = 0;
-    data.matched.forEach(function (row) {
-      if (row.subsampling === '444') return;
-      const targetKB = row.targetKB;
-      rows.push({ targetKB: targetKB, key: row.subsampling, delta: row.interpPsnr -
-        (data.at(targetKB, '444') ? data.at(targetKB, '444').interpPsnr : row.interpPsnr) });
-      minKB = Math.min(minKB, targetKB);
-      maxKB = Math.max(maxKB, targetKB);
-    });
-    if (!rows.length) return;
-    const axis = samplingLogAxis(minKB * 0.82, maxKB * 1.08);
-    const deltas = rows.map(function (row) { return row.delta; });
-    const yLow = Math.floor(Math.min(0, Math.min.apply(null, deltas)) - 0.3);
-    const yHigh = Math.ceil(Math.max(0, Math.max.apply(null, deltas)) + 0.3);
-    const scales = drawChartFrame(ctx, { x: 0, y: 0, w: target.w, h: target.h }, {
-      xMin: axis.low, xMax: axis.high, yMin: yLow, yMax: yHigh,
-      xTicks: axis.ticks(), yTicks: niceTicks(yLow, yHigh, 5),
-      xFormat: axis.format,
-      yFormat: function (value) {
-        if (Math.abs(value) < 1e-9) return '0';
-        return (value > 0 ? '+' : '') + value.toFixed(1);
-      },
-      xLabel: '完整 JPEG 文件大小 / KB（对数刻度）',
-      yLabel: '相对 4:4:4 的 PSNR 差 / dB',
-      title: '零线以上：抽样赢；以下：保真度赢'
-    });
-
-    /* 零线单独画粗一点：这条线就是取舍的分界 */
-    ctx.save();
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(scales.plot.x, scales.y(0));
-    ctx.lineTo(scales.plot.x + scales.plot.w, scales.y(0));
-    ctx.stroke();
-    ctx.restore();
-
-    samplingStyles().filter(function (style) { return style.key !== '444'; })
-      .forEach(function (style) {
-        const points = rows.filter(function (row) { return row.key === style.key; })
-          .sort(function (a, b) { return a.targetKB - b.targetKB; })
-          .map(function (row) { return [axis.forward(row.targetKB), row.delta]; });
-        strokeSeries(ctx, points, scales, style.color, style.dash);
-        points.forEach(function (point) {
-          chartMarker(ctx, style.key === '422' ? 'square' : 'triangle',
-            scales.x(point[0]), scales.y(point[1]), style.color);
-        });
-      });
-
-    if (data.crossoverBpp) {
-      const crossoverKB = data.bppToKB(data.crossoverBpp);
-      if (crossoverKB >= minKB && crossoverKB <= maxKB) {
-        const x = scales.x(axis.forward(crossoverKB));
-        ctx.save();
-        ctx.font = '700 10px "Microsoft YaHei", sans-serif';
-        ctx.fillStyle = '#b45309';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText('打平 ' + Math.round(crossoverKB) + ' KB', x, scales.y(0) - 5);
-        ctx.restore();
-      }
-    }
-
-    samplingLegend(ctx, { x: scales.plot.x + 10, y: scales.plot.y + 12 },
-      samplingStyles().filter(function (style) { return style.key !== '444'; })
-        .map(function (style) {
-          return { color: style.color, dash: style.dash, label: style.label + ' − 4:4:4' };
-        }));
-  }
-
+  /* 13 章：左 = 同一体积下的 RGB-PSNR（三曲线两两相交），
+     右 = 同一批 QF 下的色度 Cb（4:2:2 / 4:2:0 被下采样钉死，4:4:4 未平顶） */
   function renderSamplingQualityStep() {
     const data = samplingQualityData();
-    const size = qfValuePanelSize();
+    const chroma = equalBppData();
+    const size = qvPairPanelSize();
     let takeaway = '';
     if (data) {
       const low = data.at(data.targets[0], '444');
       const low420 = data.at(data.targets[0], '420');
       const high = data.at(data.targets[data.targets.length - 1], '444');
       const high420 = data.at(data.targets[data.targets.length - 1], '420');
-      const crossoverKB = data.crossoverBpp ? data.bppToKB(data.crossoverBpp) : null;
+      /* 三个交点把体积轴切成三段，每段的冠军各不相同 */
+      const findCross = function (keyA, keyB) {
+        return (data.crossovers || []).filter(function (item) {
+          return (item.a === keyA && item.b === keyB) || (item.a === keyB && item.b === keyA);
+        })[0] || null;
+      };
+      const crossLow = findCross('422', '420');
+      const crossMid = findCross('420', '444');
+      const crossHigh = findCross('444', '422');
       takeaway = matlabTakeawayHTML('结论',
-        (crossoverKB
-          ? '两条曲线在 <b>' + Math.round(crossoverKB) + ' KB</b>（' + data.crossoverBpp.toFixed(2) +
-            ' bpp）打平。'
-          : '公共区间内两条曲线没有交叉。') +
-        '低于这个体积，4:2:0 更划算：' + Math.round(low.targetKB) + ' KB 时 4:2:0 的 RGB-PSNR 比 4:4:4 高 <b>' +
-        low420.deltaPsnrTo444.toFixed(1) + ' dB</b>（' + low420.interpPsnr.toFixed(1) + ' / ' +
-        low.interpPsnr.toFixed(1) + ' dB）——4:4:4 在这个体积已被逼到 QF ' + low.nearestQuality +
-        '，量化表贴到 255 上限，压缩效率先塌了。' +
-        '高于它则不划算：' + Math.round(high.targetKB) + ' KB 时 4:2:0 反而低 <b>' +
-        Math.abs(high420.deltaPsnrTo444).toFixed(1) + ' dB</b>，但同一点它的 Y-PSNR 高 ' +
-        (high420.interpYPsnr - high.interpYPsnr).toFixed(1) + ' dB——省下的比特全给了亮度，' +
-        '差的那部分全是色度。所以中间地带（100–340 KB）优先 4:2:2。');
+        (crossLow && crossMid && crossHigh
+          ? '三条曲线两两相交，把体积切成三段：' +
+            '<b>低于 ' + Math.round(data.bppToKB(crossLow.bpp)) + ' KB</b>，4:2:0 最优——' +
+            Math.round(low.targetKB) + ' KB 时它比 4:4:4 高 <b>' + low420.deltaPsnrTo444.toFixed(1) +
+            ' dB</b>（' + low420.interpPsnr.toFixed(1) + ' / ' + low.interpPsnr.toFixed(1) +
+            ' dB），4:4:4 这时已被逼到 QF ' + low.nearestQuality + '，量化表贴到 255 上限；' +
+            '<b>' + Math.round(data.bppToKB(crossLow.bpp)) + '–' + Math.round(data.bppToKB(crossHigh.bpp)) +
+            ' KB</b>，4:2:2 最优，色度只降一半、两头各让一步；' +
+            '<b>高于 ' + Math.round(data.bppToKB(crossHigh.bpp)) + ' KB</b>，4:4:4 最优——' +
+            Math.round(high.targetKB) + ' KB 时 4:2:0 低 <b>' + Math.abs(high420.deltaPsnrTo444).toFixed(1) +
+            ' dB</b>，但同一点它的 Y-PSNR 高 ' + (high420.interpYPsnr - high.interpYPsnr).toFixed(1) +
+            ' dB，省下的比特全给了亮度。'
+          : '公共区间内三条曲线没有凑齐三个交点，无法按段给出结论。') +
+        (chroma
+          ? '<br>右图是 QF=100 的色度账：三种采样亮度完全相同（Y ' + chroma.ceilings['444'].y.toFixed(2) +
+            ' dB），4:2:2 / 4:2:0 的 Cb 被下采样钉在 <b>' + chroma.ceilings['422'].cb.toFixed(1) +
+            ' / ' + chroma.ceilings['420'].cb.toFixed(1) + ' dB</b>；4:4:4 没有下采样，Cb 到 ' +
+            chroma.ceilings['444'].cb.toFixed(1) + ' dB 仍未平顶。'
+          : ''));
     }
     stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验五', '等体积抽样实验', '三种采样各扫 60 档 QF · 同一文件大小下比画质') +
-      '<div class="qv-grid" style="width:' + (size.width * 3 + 44) + 'px">' +
+      experimentChip('实验五', '等体积抽样与色度上限',
+        '3 采样 × 60 档 QF + QF=100 上限 · 同一文件大小下比画质') +
+      '<div class="qv-grid qv-grid-2" style="width:' + (size.width * 2 + 22) + 'px">' +
       qvPanel('sqPsnr', size, '① 同一体积下的 RGB-PSNR：曲线只画到 500 KB') +
-      qvPanel('sqSsim', size, '② 同一体积下的 SSIM：只在亮度平面算，看不见色差') +
-      qvPanel('sqDelta', size, '③ 相对 4:4:4 的差值：零线以上抽样赢') +
-      '</div>' + takeaway +
-      (data ? '' : '<p class="note">未找到 results/sampling_vs_quality_curve.csv 与 ' +
-        'results/sampling_vs_quality_matched.csv：请先运行 <code>run_project.m</code>，' +
+      qvPanel('cfCb', size, '② 同一批 QF 下的 Cb：虚线是 4:2:2 / 4:2:0 的下采样上限') +
+      '</div>' +
+      (data && chroma ? '' : '<p class="note">未找到 results/sampling_vs_quality_*.csv 或 ' +
+        'results/equal_bpp_*.csv：请先运行 <code>run_project.m</code>，' +
         '再运行 <code>python tools/export_matlab_results.py</code>。</p>') +
+      takeaway +
       '</div>';
-    if (!data) return;
-    drawSamplingCurves(setupCanvas('sqPsnr', size.width, size.height), data, 'psnr', true);
-    drawSamplingCurves(setupCanvas('sqSsim', size.width, size.height), data, 'ssim', false);
-    drawSamplingDelta(setupCanvas('sqDelta', size.width, size.height), data);
+    if (data) drawSamplingCurves(setupCanvas('sqPsnr', size.width, size.height), data, true);
+    if (chroma) drawChromaCeiling(setupCanvas('cfCb', size.width, size.height), chroma);
   }
 
   /* ------------------------------------------------------------------ */
@@ -7676,8 +7595,6 @@
   function equalBppData() {
     const block = window.MATLAB_RESULTS && window.MATLAB_RESULTS.equalBpp;
     if (!block || !Array.isArray(block.raw) || !block.raw.length) return null;
-    if (!Array.isArray(block.comparison) || !Array.isArray(block.quality)) return null;
-    if (!block.comparison.length || !block.quality.length) return null;
     const pixels = block.width * block.height;
     const rowsFor = function (key) {
       return block.raw.filter(function (row) { return row.subsampling === key; });
@@ -7696,33 +7613,12 @@
       const top = rows[rows.length - 1];
       ceilings[key] = { psnr: top.psnr, y: top.yPsnr, cb: top.cbPsnr, cr: top.crPsnr };
     });
-    /* 等画质代价的零点：4:2:0 相对 4:4:4 的体积偏差由负转正的那一档 */
-    let costCrossover = null;
-    for (let index = 1; index < block.quality.length; index++) {
-      const previous = block.quality[index - 1];
-      const current = block.quality[index];
-      if (Math.abs(previous.overhead420) < 1e-9) { costCrossover = previous.targetPsnr; break; }
-      if ((previous.overhead420 < 0) !== (current.overhead420 < 0)) {
-        const weight = previous.overhead420 / (previous.overhead420 - current.overhead420);
-        costCrossover = previous.targetPsnr +
-          weight * (current.targetPsnr - previous.targetPsnr);
-        break;
-      }
-    }
     return {
       rawCount: block.raw.length,
-      comparison: block.comparison,
-      quality: block.quality,
       cb: build('cbPsnr'),
       y: build('yPsnr'),
       ceilings: ceilings,
-      costCrossover: costCrossover,
-      bppToKB: function (bpp) { return bpp * pixels / 8 / 1024; },
-      atQuality: function (value) {
-        return block.quality.filter(function (row) {
-          return row.targetPsnr === value;
-        })[0] || null;
-      }
+      bppToKB: function (bpp) { return bpp * pixels / 8 / 1024; }
     };
   }
 
@@ -7753,7 +7649,7 @@
       xFormat: axis.format,
       xLabel: '完整 JPEG 文件大小 / KB（对数刻度）',
       yLabel: 'Cb 分量 PSNR / dB',
-      title: '色度 Cb：三条曲线各自撞到天花板'
+      title: '色度 Cb：4:2:2 / 4:2:0 被下采样钉死，4:4:4 未平顶'
     });
 
     samplingStyles().forEach(function (style) {
@@ -7762,6 +7658,20 @@
       });
       strokeSeries(ctx, points, scales, style.color, style.dash);
       const ceiling = data.ceilings[style.key].cb;
+      if (style.key === '444') {
+        /* 4:4:4 没有下采样，这条不是天花板：QF=100 只是曲线的最后一个实测点 */
+        const last = data.cb['444'][data.cb['444'].length - 1];
+        ctx.save();
+        ctx.font = '10px "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = style.color;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('4:4:4 · QF 100 时 ' + ceiling.toFixed(1) + ' dB，未平顶',
+          scales.x(axis.forward(data.bppToKB(last[0]))) - 6,
+          scales.y(last[1]) - 8);
+        ctx.restore();
+        return;
+      }
       ctx.save();
       ctx.strokeStyle = style.color;
       ctx.lineWidth = 1;
@@ -7776,7 +7686,7 @@
       ctx.fillStyle = style.color;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(style.key + ' 上限 ' + ceiling.toFixed(1) + ' dB',
+      ctx.fillText(style.key + ' 色度上限 ' + ceiling.toFixed(1) + ' dB',
         scales.plot.x + scales.plot.w - 6, scales.y(ceiling) - 3);
       ctx.restore();
     });
@@ -7785,233 +7695,6 @@
       samplingStyles().map(function (style) {
         return { color: style.color, dash: style.dash, label: style.label };
       }));
-  }
-
-  /* ② 同一个 bpp 下 4:2:0 相对 4:4:4 的分量差：ΔY 为正、ΔCb 为负 = 预算挪移 */
-  function drawBudgetShift(target, data) {
-    if (!target) return;
-    const ctx = target.ctx;
-    ctx.clearRect(0, 0, target.w, target.h);
-    const rows = data.comparison;
-    const deltas = [];
-    rows.forEach(function (row) {
-      deltas.push(row.y420 - row.y444);
-      deltas.push(row.cb420 - row.cb444);
-    });
-    const yLow = Math.floor(Math.min.apply(null, deltas.concat([0])) - 1);
-    const yHigh = Math.ceil(Math.max.apply(null, deltas.concat([0])) + 1);
-    const scales = drawChartFrame(ctx, { x: 0, y: 0, w: target.w, h: target.h }, {
-      xMin: 0.4, xMax: rows.length + 0.6, yMin: yLow, yMax: yHigh,
-      xTicks: rows.map(function (row, index) { return index + 1; }),
-      xFormat: function (value) {
-        const row = rows[Math.round(value) - 1];
-        return row ? String(row.targetBpp) : '';
-      },
-      yTicks: niceTicks(yLow, yHigh, 5),
-      yFormat: function (value) {
-        if (Math.abs(value) < 1e-9) return '0';
-        return (value > 0 ? '+' : '') + value.toFixed(1);
-      },
-      xLabel: '完整文件码率 / bit·pixel⁻¹（等码率插值点）',
-      yLabel: '相对 4:4:4 的 PSNR 差 / dB',
-      title: '同一码率：4:2:0 亮度赚、色度赔'
-    });
-
-    const zero = scales.y(0);
-    ctx.save();
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(scales.plot.x, zero);
-    ctx.lineTo(scales.plot.x + scales.plot.w, zero);
-    ctx.stroke();
-    ctx.restore();
-
-    const barWidth = Math.max(4, Math.min(13, scales.plot.w / rows.length * 0.3));
-    rows.forEach(function (row, index) {
-      const center = scales.x(index + 1);
-      /* 左柱 ΔY、右柱 ΔCb：正负都从零线画起，方向本身就是结论 */
-      const bars = [
-        { value: row.y420 - row.y444, color: '#0f766e', x: center - barWidth - 1 },
-        { value: row.cb420 - row.cb444, color: '#c2410c', x: center + 1 }
-      ];
-      bars.forEach(function (bar) {
-        const y = scales.y(bar.value);
-        ctx.save();
-        ctx.fillStyle = bar.color;
-        ctx.globalAlpha = 0.85;
-        ctx.fillRect(bar.x, Math.min(y, zero), barWidth, Math.max(1, Math.abs(zero - y)));
-        ctx.restore();
-      });
-    });
-
-    samplingLegend(ctx, { x: scales.plot.x + 10, y: scales.plot.y + 12 }, [
-      { color: '#0f766e', label: 'ΔY 亮度' },
-      { color: '#c2410c', label: 'ΔCb 色度' }
-    ]);
-  }
-
-  /* ③ 等画质代价：横轴是目标 PSNR，纵轴是达到它所需的体积偏差；滑块给出一档读数 */
-  function drawQualityCost(target, data, targetPsnr) {
-    if (!target) return;
-    const ctx = target.ctx;
-    ctx.clearRect(0, 0, target.w, target.h);
-    const rows = data.quality;
-    const values = [];
-    rows.forEach(function (row) {
-      values.push(row.overhead422);
-      values.push(row.overhead420);
-    });
-    const yLow = Math.min(-10, Math.floor(Math.min.apply(null, values) / 10) * 10);
-    const yHigh = Math.max(10, Math.ceil(Math.max.apply(null, values) / 10) * 10);
-    const scales = drawChartFrame(ctx, { x: 0, y: 0, w: target.w, h: target.h }, {
-      xMin: rows[0].targetPsnr - 0.5,
-      xMax: rows[rows.length - 1].targetPsnr + 0.5,
-      yMin: yLow, yMax: yHigh,
-      xTicks: niceTicks(rows[0].targetPsnr, rows[rows.length - 1].targetPsnr, 5),
-      yTicks: niceTicks(yLow, yHigh, 5),
-      xFormat: function (value) { return value.toFixed(0); },
-      yFormat: function (value) {
-        if (Math.abs(value) < 1e-9) return '0';
-        return (value > 0 ? '+' : '') + Math.round(value) + '%';
-      },
-      xLabel: '目标画质（RGB-PSNR）/ dB',
-      yLabel: '达到同一 PSNR 的体积偏差',
-      title: '等画质代价：负值更省，正值反而更贵'
-    });
-
-    ctx.save();
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(scales.plot.x, scales.y(0));
-    ctx.lineTo(scales.plot.x + scales.plot.w, scales.y(0));
-    ctx.stroke();
-    ctx.restore();
-
-    samplingStyles().filter(function (style) { return style.key !== '444'; })
-      .forEach(function (style) {
-        const points = rows.map(function (row) {
-          return [row.targetPsnr, style.key === '422' ? row.overhead422 : row.overhead420];
-        });
-        strokeSeries(ctx, points, scales, style.color, style.dash);
-        points.forEach(function (point) {
-          chartMarker(ctx, style.marker, scales.x(point[0]), scales.y(point[1]), style.color);
-        });
-      });
-
-    const row = data.atQuality(targetPsnr);
-    if (row) {
-      const x = scales.x(row.targetPsnr);
-      ctx.save();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([2, 3]);
-      ctx.beginPath();
-      ctx.moveTo(x, scales.plot.y);
-      ctx.lineTo(x, scales.plot.y + scales.plot.h);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = '600 10px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#334155';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(row.targetPsnr + ' dB', x, scales.plot.y + 2);
-      ctx.restore();
-    }
-
-    samplingLegend(ctx, { x: scales.plot.x + 10, y: scales.plot.y + 12 }, [
-      { color: MATLAB_SUBSAMPLING_STYLE[1].color, dash: MATLAB_SUBSAMPLING_STYLE[1].dash,
-        label: '4:2:2' },
-      { color: MATLAB_SUBSAMPLING_STYLE[2].color, dash: MATLAB_SUBSAMPLING_STYLE[2].dash,
-        label: '4:2:0' }
-    ]);
-  }
-
-  let cfTargetPsnr = 34;
-
-  function renderChromaFloorStep() {
-    const data = equalBppData();
-    const size = qfValuePanelSize();
-    /* 比 13.1 多一行滑杆与读数：画布高度收 20px，五档投影分辨率下都不需要滚动 */
-    size.height = Math.max(300, size.height - 20);
-    let takeaway = '';
-    if (data) {
-      const top = data.ceilings;
-      const last = data.comparison[data.comparison.length - 1];
-      const first = data.quality[0];
-      const lastCost = data.quality[data.quality.length - 1];
-      takeaway = matlabTakeawayHTML('结论',
-        'QF=100 时量化步长全为 1，RGB 上限被钉在 4:4:4 <b>' + top['444'].psnr.toFixed(1) +
-        '</b> / 4:2:2 <b>' + top['422'].psnr.toFixed(1) + '</b> / 4:2:0 <b>' +
-        top['420'].psnr.toFixed(1) + ' dB</b>；色度 Cb 更早到顶（' + top['444'].cb.toFixed(1) +
-        ' / ' + top['422'].cb.toFixed(1) + ' / ' + top['420'].cb.toFixed(1) +
-        ' dB），而三者亮度完全一样。所以 4:2:0 不是画质更差，是把预算挪给了亮度：' +
-        String(last.targetBpp) + ' bpp 时它的 Y 高 <b>' + (last.y420 - last.y444).toFixed(1) +
-        ' dB</b>、Cb 低 <b>' + (last.cb420 - last.cb444).toFixed(1) + ' dB</b>。换成体积口径：' +
-        first.targetPsnr.toFixed(0) + ' dB 时 4:2:0 省 <b>' +
-        Math.abs(first.overhead420).toFixed(0) + '%</b>，' +
-        (data.costCrossover === null ? '区间内没有打平点' :
-          '约 <b>' + data.costCrossover.toFixed(1) + ' dB</b> 打平') + '，到 ' +
-        lastCost.targetPsnr.toFixed(0) + ' dB 反而多花 <b>' +
-        lastCost.overhead420.toFixed(0) + '%</b>。');
-    }
-    stage.innerHTML = '<div class="qfexp">' +
-      experimentChip('实验五 · 续', '色度上限与等画质代价',
-        '3 采样 × 25 档 QF · QF=100 时量化表全 1，误差只剩取整与下采样') +
-      '<div class="qv-grid" style="width:' + (size.width * 3 + 44) + 'px">' +
-      qvPanel('cfCb', size, '① 色度 Cb：虚线是 QF=100 的上限') +
-      qvPanel('cfShift', size, '② 同一码率下 4:2:0 的分量账：ΔY 对 ΔCb') +
-      qvPanel('cfCost', size, '③ 等画质代价：达到同一 dB 要多花多少体积') +
-      '</div>' +
-      (data ? '<div style="display:flex;align-items:center;gap:10px;margin:2px 0 0;' +
-        'font-size:12px;color:#475569">' +
-        '<label for="cfTarget">目标画质</label>' +
-        '<input id="cfTarget" type="range" min="' + data.quality[0].targetPsnr + '" max="' +
-        data.quality[data.quality.length - 1].targetPsnr + '" step="2" value="' + cfTargetPsnr + '" ' +
-        'style="width:240px">' +
-        '<output id="cfTargetOut">' + cfTargetPsnr + ' dB</output>' +
-        '<em id="cfTargetCost" style="font-style:normal;color:#334155"></em>' +
-        '</div>' : '') +
-      takeaway +
-      (data ? '' : '<p class="note">未找到 results/equal_bpp_*.csv：请先运行 ' +
-        '<code>run_project.m</code>，再运行 <code>python tools/export_matlab_results.py</code>。</p>') +
-      '</div>';
-    if (!data) return;
-
-    const range = document.getElementById('cfTarget');
-    const out = document.getElementById('cfTargetOut');
-    const cost = document.getElementById('cfTargetCost');
-    const paintCost = function () {
-      drawQualityCost(setupCanvas('cfCost', size.width, size.height), data, cfTargetPsnr);
-      const row = data.atQuality(cfTargetPsnr);
-      if (out) out.textContent = cfTargetPsnr + ' dB';
-      if (cost) {
-        cost.textContent = row
-          ? '4:2:2 ' + formatPercent(row.overhead422) + ' · 4:2:0 ' + formatPercent(row.overhead420)
-          : '';
-      }
-    };
-    if (range) {
-      range.addEventListener('input', function () {
-        cfTargetPsnr = Number(range.value);
-        paintCost();
-      });
-    }
-
-    drawChromaCeiling(setupCanvas('cfCb', size.width, size.height), data);
-    drawBudgetShift(setupCanvas('cfShift', size.width, size.height), data);
-    paintCost();
-  }
-
-  /* 体积偏差读数：带符号的百分比；不足 1% 时保留一位，避免把 +0.4% 显示成 0% */
-  function formatPercent(value) {
-    if (!isFinite(value)) return '—';
-    const rounded = Math.round(value);
-    if (rounded !== 0) return (rounded > 0 ? '+' : '−') + Math.abs(rounded) + '%';
-    if (Math.abs(value) < 0.05) return '0%';
-    return (value > 0 ? '+' : '−') + Math.abs(value).toFixed(1) + '%';
   }
 
   /* ------------------------------------------------------------------ */
@@ -8741,18 +8424,18 @@
     renderYccPlanesStep,
     /* 19：02 章第 2 页，立体对比（原 02 页的分页内容独立成页） */
     renderFrequencySolidStep,
-    /* 20–21：09 章量化失真实验两页（两档放大 → 一张图看懂） */
+    /* 20：09 章量化失真实验（两档放大）；21 已下线，保留下标 */
     renderQfDistortionStep,
-    renderQfCurveStep,
+    function () {},
     function () {}, /* 22：09.3 交叉验证已下线，保持下标 */
     /* 23：11 章频带截断（实验三） */
     renderBandLimitStep,
     /* 24：12 章 QF 性价比（实验四） */
     renderQfValueStep,
-    /* 25：13 章 等体积抽样/质量取舍（实验五） */
+    /* 25：13 章 等体积抽取与色度上限（实验五，两图一页） */
     renderSamplingQualityStep,
-    /* 26：13 章 色度上限与等画质代价（实验五·续） */
-    renderChromaFloorStep
+    /* 26：已并入 25，保留下标 */
+    function () {}
   ];
 
   /* ------------------------------------------------------------------ */
@@ -9879,7 +9562,7 @@
     { id: 'decode', short: '解码原理', title: '解码：位流如何变回像素', code: '08', steps: [10, 11, 12] },
     /* 实验章提前：量化失真两页放在所有实验最前面，09 章号接在 08 解码之后；
        它讲的是“步长 → 误差 → 可见失真”，是后面 10 章数据的主线。 */
-    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与边缘细节偏差', code: '09', steps: [20, 21] },
+    { id: 'quantError', short: '量化失真', title: '量化失真实验：步长 → 系数误差 → 块效应与边缘细节偏差', code: '09', steps: [20] },
     /* MATLAB 批量实测：只保留一张图能讲清结论的 30 组彩色实测 */
     { id: 'matlab', short: 'MATLAB 实测', title: 'MATLAB 实测：彩色率失真', code: '10', steps: [16] },
     /* 11 章 实验三：不动量化表，只砍频带，现象最直观（m = 1 直接变 8×8 马赛克） */
@@ -9888,7 +9571,7 @@
     { id: 'qfValue', short: 'QF 性价比', title: 'QF 取多少最划算：20 档扫一遍', code: '12', steps: [24] },
     /* 13 章 实验五：先把体积对齐，再问色度抽样与量化质量谁更划算；
        13.2 把「高码率为什么一定输」量出来——QF=100 的色度上限与等画质代价 */
-    { id: 'samplingQuality', short: '抽样 vs 质量', title: '等体积：色度抽样与量化质量的取舍', code: '13', steps: [25, 26] }
+    { id: 'samplingQuality', short: '抽样 vs 质量', title: '等体积：色度抽样与量化质量的取舍（含色度上限）', code: '13', steps: [25] }
   ];
 
   FLOW_ENTRIES = FLOW_CHAPTERS.reduce(function (list, chapter, chapterIndex) {
