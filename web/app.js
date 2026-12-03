@@ -6319,6 +6319,8 @@
     const labels = ['原图（无量化）'].concat(data.rows.map(function (row) {
       return 'QF ' + row.quality + ' · ' + row.psnr.toFixed(2) + ' dB';
     }));
+    const at50 = data.rows.filter(function (row) { return row.quality === 50; })[0] || data.rows[0];
+    const at5 = data.rows[data.rows.length - 1];
     stage.innerHTML = '<div class="qfexp">' +
       experimentChip('实验一', '量化失真实验', '整幅 1024 彩色图 · 只变 QF：看“看得见的坏”') +
       '<div class="qf-split" style="width:' + size + 'px">' +
@@ -6328,6 +6330,9 @@
         return '<span>' + escapeHTML(text) + '</span>';
       }).join('') + '</div>' +
       '</div>' +
+      matlabTakeawayHTML('结论', '以原图为基准：<b>QF 50</b>（' + at50.psnr.toFixed(2) +
+        ' dB）肉眼几乎看不出失真；<b>QF 5</b>（' + at5.psnr.toFixed(2) +
+        ' dB）块状伪影明显、细节大量丢失。<strong>QF 越低画质越差，块效应与细节丢失都是肉眼可见的。</strong>') +
       '</div>';
     const target = setupCanvas('qfSplit', size, size, size);
     if (target) drawQfSplit(target, data);
@@ -6726,17 +6731,31 @@
     let takeaway = '';
     /* 数据来源那行不再显示（答辩页只看结论）；只有数据缺失时才把补救提示留在页面上 */
     let missing = '<p class="note">未找到彩色实测数据：请先运行 <code>src/export_color_reference.m</code> 重新生成 <code>web/color_reference.js</code>。</p>';
-    if (data) {
-      const qualities = data.reference.qualities;
-      const midQuality = qualities.indexOf(50) >= 0 ? 50 : qualities[Math.floor(qualities.length / 2)];
-      const midBase = colorCaseAt(data, midQuality, '444');
-      const midSmall = colorCaseAt(data, midQuality, '420');
+    if (curve) {
+      const points = curve.points;
+      const ofKey = function (key) {
+        return points.filter(function (point) { return point.subsampling === key; });
+      };
+      const ceilingOf = function (key) {
+        return Math.max.apply(null, ofKey(key).map(function (point) { return point.psnr; }));
+      };
+      const baseBytes = {};
+      ofKey('444').forEach(function (point) { baseBytes[point.quality] = point.fileBytes; });
+      const ratioRange = function (key) {
+        const ratios = ofKey(key).filter(function (point) { return baseBytes[point.quality] > 0; })
+          .map(function (point) { return 100 * point.fileBytes / baseBytes[point.quality]; });
+        return { low: Math.min.apply(null, ratios), high: Math.max.apply(null, ratios) };
+      };
+      const ratio422 = ratioRange('422');
+      const ratio420 = ratioRange('420');
       missing = '';
-      if (midBase && midSmall) {
-        takeaway = matlabTakeawayHTML('结论', '同一 QF = ' + midQuality + '：4:2:0 的文件只有 4:4:4 的 ' +
-          (100 * midSmall.fileBytes / midBase.fileBytes).toFixed(0) + '%，画质只低 ' +
-          (midBase.psnr - midSmall.psnr).toFixed(1) + ' dB。<b>少采颜色，文件明显变小，画质几乎不变。</b>');
-      }
+      takeaway = matlabTakeawayHTML('结论',
+        '码率 bpp 越高、PSNR 越高，画质越好；但三种采样的上限不同：<b>4:4:4 ' + ceilingOf('444').toFixed(1) +
+        ' dB</b>、<b>4:2:2 ' + ceilingOf('422').toFixed(1) + ' dB</b>、<b>4:2:0 ' +
+        ceilingOf('420').toFixed(1) + ' dB</b>——<strong>色度降采样把上限锁死，码率再高也补不回来</strong>。' +
+        '同一 QF 下采样越激进、文件越小：4:2:0 只有 4:4:4 的 ' + ratio420.low.toFixed(0) + '–' +
+        ratio420.high.toFixed(0) + '%，4:2:2 约 ' + ratio422.low.toFixed(0) + '–' +
+        ratio422.high.toFixed(0) + '%；QF 越高色度在文件里占比越大，4:2:0 省得越多。');
     }
     /* 档位与组数按实测数据现算，换扫描范围时这句不会说错 */
     const chipQualities = curve ? curve.points.map(function (point) { return point.quality; }) : [];
@@ -6930,9 +6949,13 @@
           '</div><figcaption>' + escapeHTML(tile.caption) + '</figcaption></figure>';
       }).join('') +
       '</div>' +
-      matlabTakeawayHTML('结论', '<b>低频决定画面</b>：留 16 项低频还有 ' + low[4].psnr.toFixed(1) +
-        ' dB，只剩 DC 也还有 ' + low[1].psnr.toFixed(1) + ' dB；留 48 项高频只剩 ' +
-        high[4].psnr.toFixed(1) + ' dB，画面只剩灰底与边缘——项数多，不代表信息多。') +
+      matlabTakeawayHTML('结论',
+        '只留低频：<b>4×4</b>（16 项，' + low[4].psnr.toFixed(1) + ' dB）轻微模糊、基本可辨；' +
+        '<b>只剩 DC</b>（1 项，' + low[1].psnr.toFixed(1) + ' dB）严重块效应，仅剩大致明暗轮廓；' +
+        '全部置零只剩均匀灰底。只留高频：<b>去掉 4×4</b>（48 项，' + high[4].psnr.toFixed(1) +
+        ' dB）几乎全灰、仅少量边缘痕迹，无法辨认场景；<b>去掉 DC</b>（63 项，' + high[1].psnr.toFixed(1) +
+        ' dB）发灰但轮廓可辨。<strong>低频承载绝大部分有效信息，留少量低频即可较好还原；丢弃低频后，' +
+        '保留再多高频也重建不出画面。</strong>') +
       '</div>';
     tiles.forEach(function (tile) {
       const target = setupCanvas(tile.id, size, size, size);
@@ -7013,19 +7036,17 @@
     let takeaway = '';
     if (data) {
       const cross = data.cross95;
-      const at80 = data.byQuality(80) || data.rows[0];
       const at95 = data.byQuality(95) || data.rows[data.rows.length - 1];
       takeaway = matlabTakeawayHTML('结论',
-        (cross ? '按 SSIM ≥ 0.95 的“视觉无损”线，最小档位是 <b>QF ' + Math.round(cross.quality) +
-          '</b>：' + (cross.fileBytes / 1024).toFixed(1) + ' KB、PSNR ' + cross.psnr.toFixed(2) +
-          ' dB、压缩比 ' + (24 / cross.bpp).toFixed(1) + '×。' : '') +
-        '取整数档 QF 75 是 ' + ((data.byQuality(75) || at80).fileBytes / 1024).toFixed(1) +
-        ' KB / SSIM ' + ((data.byQuality(75) || at80).ssim || 0).toFixed(3) +
-        '，QF 80 是 ' + (at80.fileBytes / 1024).toFixed(1) + ' KB / SSIM ' + at80.ssim.toFixed(3) +
-        '，体积多 ' + Math.round(100 * at80.fileBytes / ((data.byQuality(75) || at80).fileBytes) - 100) + '%。' +
-        'QF 95（SSIM ' + at95.ssim.toFixed(3) + '）要 ' + (at95.fileBytes / 1024).toFixed(1) +
-        ' KB，是 QF 75 的 ' + Math.round(at95.fileBytes / (data.byQuality(75) || at80).fileBytes) +
-        ' 倍——<b>过了 0.95 这条线就没必要再往上加</b>。');
+        (cross ? '按 SSIM ≥ 0.95 的“视觉无损”线，最小档位落在 <b>QF ' + Math.round(cross.quality) +
+          '</b>（' + (cross.fileBytes / 1024).toFixed(0) +
+          ' KB、压缩比 ' + (24 / cross.bpp).toFixed(1) + '×）。' : '') +
+        '再往上提高 QF，画质提升很小而体积增长很快：QF 95 要 ' + (at95.fileBytes / 1024).toFixed(0) +
+        ' KB、SSIM ' + at95.ssim.toFixed(4) + '，是这一档的 ' +
+        (cross ? Math.round(at95.fileBytes / cross.fileBytes) : '—') +
+        ' 倍。<strong>过了 0.95 这条线就不划算，QF 73 是这张图的性价比档位</strong>。' +
+        '但这不适用于所有图片——QF 73 只是这张图的实测结果，任何编码都存在边际收益递减：' +
+        '越过视觉可接受点后，体积的增长明显快于画质的改善。');
     }
     stage.innerHTML = '<div class="qfexp">' +
       experimentChip('实验四', 'QF 性价比实验', 'QF 1→100 逐档扫 · 用 SSIM 的“视觉无损”线定档') +
@@ -7549,17 +7570,19 @@
       const crossHigh = findCross('444', '422');
       takeaway = matlabTakeawayHTML('结论',
         (crossLow && crossMid && crossHigh
-          ? '三条曲线两两相交，把体积切成三段：' +
-            '<b>低于 ' + Math.round(data.bppToKB(crossLow.bpp)) + ' KB</b>，4:2:0 最优——' +
+          ? '三条线两两相交于 <b>' + Math.round(data.bppToKB(crossLow.bpp)) + ' / ' +
+            Math.round(data.bppToKB(crossMid.bpp)) + ' / ' + Math.round(data.bppToKB(crossHigh.bpp)) +
+            ' KB</b>，把体积切成三段：' +
+            '<b>低于 ' + Math.round(data.bppToKB(crossLow.bpp)) + ' KB 选 4:2:0</b>——' +
             Math.round(low.targetKB) + ' KB 时它比 4:4:4 高 <b>' + low420.deltaPsnrTo444.toFixed(1) +
             ' dB</b>（' + low420.interpPsnr.toFixed(1) + ' / ' + low.interpPsnr.toFixed(1) +
-            ' dB），4:4:4 这时已被逼到 QF ' + low.nearestQuality + '，量化表贴到 255 上限；' +
+            ' dB）：极小体积下 4:4:4 被逼到最低 QF ' + low.nearestQuality +
+            '，量化表贴到 255 上限、压缩效率先崩，而 4:2:0 舍弃色度、把比特留给亮度，反而保住了整体观感；' +
             '<b>' + Math.round(data.bppToKB(crossLow.bpp)) + '–' + Math.round(data.bppToKB(crossHigh.bpp)) +
-            ' KB</b>，4:2:2 最优，色度只降一半、两头各让一步；' +
-            '<b>高于 ' + Math.round(data.bppToKB(crossHigh.bpp)) + ' KB</b>，4:4:4 最优——' +
+            ' KB 选 4:2:2</b>（中间地带 100–340 KB 尤其稳），它是两种极端之间的折中；' +
+            '<b>高于 ' + Math.round(data.bppToKB(crossHigh.bpp)) + ' KB 选 4:4:4</b>——' +
             Math.round(high.targetKB) + ' KB 时 4:2:0 低 <b>' + Math.abs(high420.deltaPsnrTo444).toFixed(1) +
-            ' dB</b>，但同一点它的 Y-PSNR 高 ' + (high420.interpYPsnr - high.interpYPsnr).toFixed(1) +
-            ' dB，省下的比特全给了亮度。'
+            ' dB</b>：字节够用后色度不该再牺牲，它省下的比特全给了亮度，差的正好是色度。'
           : '公共区间内三条曲线没有凑齐三个交点，无法按段给出结论。') +
         (chroma
           ? '<br>右图是 QF=100 的色度账：三种采样亮度完全相同（Y ' + chroma.ceilings['444'].y.toFixed(2) +

@@ -45,6 +45,9 @@ quantDistortion = quant_distortion_experiment( ...
 % 与网页 11 章的 bandLimitPlane() 同源，两边 PSNR 应逐档相同。
 bandLimit = band_limit_experiment( ...
     fullfile(root,'data','demo_photo_1024_page.png'),1:7,outputDirectory);
+% 实验三·对照：同一套系数分别"只留低频 / 只留高频 / 全部置零"，六个用例与网页六张图一一对应。
+bandLimitCompare = band_limit_compare_experiment( ...
+    fullfile(root,'data','demo_photo_1024_page.png'),outputDirectory);
 % QF 性价比：20 档扫一遍，量「每多花 10% 体积换多少 dB」，找性价比最高的档位。
 qfValue = qf_value_experiment( ...
     fullfile(root,'data','demo_photo_1024_page.png'),[5:5:95 100],'420',outputDirectory);
@@ -67,6 +70,7 @@ result.reference = reference;
 result.tests = testResults;
 result.quantDistortion = quantDistortion;
 result.bandLimit = bandLimit;
+result.bandLimitCompare = bandLimitCompare;
 result.qfValue = qfValue;
 result.equalBpp = equalBpp;
 result.samplingQuality = samplingQuality;

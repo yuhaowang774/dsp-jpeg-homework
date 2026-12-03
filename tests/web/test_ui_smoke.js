@@ -353,12 +353,16 @@ test('章节编号稳定：DCT 7 个子页与视图一一对应，独立基函�
 
 test('全部教学流节点均渲染出预期画布与容器', function () {
   flowEntries.forEach(function (entry, index) {
-    goTo(index);
-    assert.strictEqual(store.stepTitle.textContent, page.flowStep(index).title);
-    const html = renderedHTML();
-    expectedIdsFor(entry).forEach(function (id) {
-      assert.ok(html.indexOf(id) >= 0, '第 ' + (index + 1) + ' 节点缺少 ' + id);
-    });
+    try {
+      goTo(index);
+      assert.strictEqual(store.stepTitle.textContent, page.flowStep(index).title);
+      const html = renderedHTML();
+      expectedIdsFor(entry).forEach(function (id) {
+        assert.ok(html.indexOf(id) >= 0, '第 ' + (index + 1) + ' 节点缺少 ' + id);
+      });
+    } catch (error) {
+      throw new Error('第 ' + (index + 1) + ' 节点（' + page.STEPS[entry.step].id + '）：' + error.message + '\n' + error.stack);
+    }
   });
 });
 
