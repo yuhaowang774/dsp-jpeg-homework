@@ -9,7 +9,7 @@
 <script defer src="color_reference.js"></script>
 <script defer src="matlab_results.js"></script>
 <script defer src="jpeg_codec.js"></script>
-<script defer src="app.js?v=20261204g"></script>
+<script defer src="app.js?v=20261204h"></script>
 <title>JPEG 编解码流程实验台</title>
 <meta name="description" content="JPEG 编解码流程实验台：以 8×8 分块为主线，逐步演示 YCbCr 色度采样、DCT、量化、Zigzag 扫描、RLE 与 Huffman 熵编码、熵解码与 IDCT 重建，并给出可交互的画质对比。">
 <meta name="author" content="DSP 课程大作业">
@@ -648,32 +648,37 @@
      重复的进度条与汇总卡已移除；没有画布可缩，所以不走演示台默认的垂直居中。 */
   .stage.decode-view>:first-child{margin-top:0}
   .stage.decode-view>:last-child{margin-bottom:0}
-  .decode-layout{display:flex;flex-direction:column;justify-content:space-between;gap:12px;width:100%;flex:1;min-height:0}
+  .decode-layout{display:flex;flex-direction:column;justify-content:center;gap:24px;
+    width:100%;flex:1;min-height:0}
   .decode-stats,.decode-symbols,.decode-stream,#decodeReadout{width:100%}
-  .decode-stats,.decode-symbols,.decode-stream,.decode-summary{max-width:1360px;margin-left:auto;margin-right:auto}
+  .decode-stats,.decode-symbols,.decode-stream,.decode-summary{max-width:1720px;margin-left:auto;margin-right:auto}
   .decode-stats{margin-top:0}
+  .decode-stats .stats{gap:14px}
+  .decode-stats .stats div{padding:12px 16px}
+  .decode-stats .stats span{font-size:13px}
+  .decode-stats .stats b{font-size:20px}
   /* 一句话总结：整页的动线先给结论，下面三段再逐层展开 */
-  .decode-summary{margin:0;padding:8px 14px;border:1px solid #dbe6f7;border-left:3px solid var(--blue);
+  .decode-summary{margin:0;padding:10px 18px;border:1px solid #dbe6f7;border-left:3px solid var(--blue);
     border-radius:10px;background:linear-gradient(100deg,#eef4ff,#fbfdff);
-    font-size:13px;line-height:1.7;color:#334155}
-  .decode-summary code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px;font-weight:700;
+    font-size:16px;line-height:1.7;color:#334155}
+  .decode-summary code{font-family:Consolas,"Cascadia Mono",monospace;font-size:15px;font-weight:700;
     color:#b45309;background:#fff6e2;border-radius:3px;padding:0 4px}
   /* 逐符号读法：沿用 07.3 熵编码的码字格，静态展示整块解码结果 */
-  .decode-symbols{margin-top:0;padding:12px 15px 13px;border:1px solid var(--border-soft);
+  .decode-symbols{margin-top:0;padding:18px 22px 19px;border:1px solid var(--border-soft);
     border-radius:12px;background:#fbfdff;box-shadow:var(--shadow-sm)}
-  .decode-symbols-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:9px}
-  .decode-symbols-head b{font-size:14px;color:var(--text)}
-  .decode-symbols-head span{font-size:12px;color:var(--muted)}
+  .decode-symbols-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .decode-symbols-head b{font-size:18px;color:var(--text)}
+  .decode-symbols-head span{font-size:14px;color:var(--muted)}
   /* .stage>.bits.bitstream 那条只作用于直系节点，这里是卡片内的位流格，单独铺开 */
-  .decode-symbols .bits{display:flex;flex-wrap:wrap;gap:10px;padding:9px 6px 5px;margin:0;
+  .decode-symbols .bits{display:flex;flex-wrap:wrap;gap:14px;padding:12px 4px 8px;margin:0;
     max-height:none;word-break:normal;background:transparent;border:0}
-  .decode-symbols .bitstream .bitgroup{min-width:80px;padding:7px 11px 6px;border-radius:9px;
+  .decode-symbols .bitstream .bitgroup{min-width:106px;padding:11px 15px 10px;border-radius:11px;
     background:linear-gradient(180deg,#fff,#f5f8ff);box-shadow:var(--shadow-sm)}
-  .decode-symbols .chip-head{display:flex;align-items:center;justify-content:center;gap:6px;width:100%}
-  .decode-symbols .chip-no{font:700 10px/1 Consolas,"Cascadia Mono",monospace;color:#94a3b8}
-  .decode-symbols .groupname{font-size:12px;color:#475569}
-  .decode-symbols .codebits,.decode-symbols .ampbits{font-size:16px;letter-spacing:.7px}
-  .decode-symbols .ampvalue{font-size:12.5px}
+  .decode-symbols .chip-head{display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
+  .decode-symbols .chip-no{font:700 13px/1 Consolas,"Cascadia Mono",monospace;color:#94a3b8}
+  .decode-symbols .groupname{font-size:16px;color:#475569}
+  .decode-symbols .codebits,.decode-symbols .ampbits{font-size:24px;letter-spacing:.8px}
+  .decode-symbols .ampvalue{font-size:17px}
   .decode-symbols .bitgroup{transition:background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),opacity var(--dur-fast) var(--ease-standard),
     transform var(--dur-fast) var(--ease-standard),box-shadow var(--dur-fast) var(--ease-standard)}
@@ -685,26 +690,28 @@
   .decode-symbols .bitgroup.pending{opacity:.5;background:#fff;border-color:#e6edf6}
   .decode-legend .lg-tip{color:#8794a8}
   /* 位流片段贴底，和中部的码字格形成“从上到下”的解码动线；读数并入卡片做收口 */
-  .decode-stream{max-width:1360px;margin:0 auto;padding:11px 15px 12px;
+  .decode-stream{max-width:1720px;margin:0 auto;padding:16px 20px 17px;
     border:1px solid var(--border-soft);border-radius:12px;background:#fbfdff;box-shadow:var(--shadow-sm)}
-  #decodeReadout{max-width:none;margin:7px 0 0;font-size:12.5px;font-weight:600;color:#475569}
-  .decode-stream-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
-  .decode-stream-head b{font-size:14px;color:var(--text)}
-  .decode-stream-head span{font-size:11.5px;color:var(--muted)}
+  #decodeReadout{max-width:none;margin:9px 0 0;font-size:15px;font-weight:600;color:#475569}
+  .decode-stream-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:9px}
+  .decode-stream-head b{font-size:18px;color:var(--text)}
+  .decode-stream-head span{font-size:14px;color:var(--muted)}
   /* 位流已经在这张卡片里，里面的 .bits 不再重复画一层边框与底色 */
   .decode-stream .bits{border:0;background:transparent;padding:0;max-height:none;
-    font-size:15px;line-height:2;letter-spacing:.1em}
+    font-size:21px;line-height:2;letter-spacing:.12em}
   @media (max-width:700px){
     .decode-layout{justify-content:flex-start;gap:12px}
     .decode-stream{margin:0 auto}
   }
-  .decode-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:6px 0 0;
-    font-size:11.5px;color:var(--muted)}
-  .decode-legend span{display:inline-flex;align-items:center;gap:5px}
+  .decode-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin:8px 0 0;
+    font-size:13px;color:var(--muted)}
+  .decode-legend span{display:inline-flex;align-items:center;gap:6px}
   .decode-legend i{font-style:normal;display:inline-block}
-  .decode-legend .lg-used{width:14px;height:12px;border-radius:3px;background:#fff1d6;border:1px solid #f0dcb4}
-  .decode-legend .lg-rest{width:14px;height:12px;border-radius:3px;background:#fff;border:1px solid #e2e8f0}
-  .decode-legend .lg-cursor{color:#c2410c;font-size:14px;line-height:1;font-weight:700}
+  .decode-legend .lg-used{width:16px;height:14px;border-radius:3px;background:#fff1d6;border:1px solid #f0dcb4}
+  .decode-legend .lg-rest{width:16px;height:14px;border-radius:3px;background:#fff;border:1px solid #e2e8f0}
+  .decode-legend .lg-cursor{color:#c2410c;font-size:16px;line-height:1;font-weight:700}
+  .decode-symbols .huff-legend{font-size:13px;gap:6px 20px;margin-top:10px}
+  .decode-symbols .huff-legend i{width:11px;height:11px}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
   .chip{background:#eef3fb;border:1px solid #dbe6f5;border-radius:999px;padding:3px 9px;font-size:11.5px;color:#334155}
   .note{font-size:12.5px;line-height:1.7;color:#52627a;margin:8px 0 0}
